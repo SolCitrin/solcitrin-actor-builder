@@ -1,0 +1,5 @@
+kind: memory
+name: Actor Builder backstage Actors form no new memories
+description: Exclude Actor Builder Actors who are backstage from new memory generation. Existing memories and pending external processing are not erased.
+FactionBlacklist:
+  - NPCB_BackstageFaction

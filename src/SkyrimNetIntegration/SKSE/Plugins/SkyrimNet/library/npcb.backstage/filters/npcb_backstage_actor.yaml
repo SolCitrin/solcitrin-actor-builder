@@ -1,0 +1,5 @@
+kind: actor
+name: Actor Builder backstage Actors excluded
+description: Actor Builder Actors in NPCB_BackstageFaction are excluded while stored. Existing external tasks are not cancelled.
+FactionBlacklist:
+  - NPCB_BackstageFaction

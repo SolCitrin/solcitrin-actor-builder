@@ -1,0 +1,279 @@
+/* 0.7.66 text size (user 2026-11-16): every size is in rem, relative to the root size menu.js sets from Settings -> Display -> Text size
+   (16px x the chosen percentage). Borders of 1-2px stay in px. */
+:root{color-scheme:dark;font-family:var(--font);color:var(--ink);background:transparent;font-size:1rem}
+*{box-sizing:border-box}body{margin:0;background:transparent;font-size:1.125rem}[hidden]{display:none!important}
+#app{position:absolute;inset:0;background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 0.875rem 3.75rem #000b;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:1.5rem 1.875rem;border-bottom:1px solid var(--line-faint);background:var(--field)}h1{font-size:1.8125rem;font-weight:normal;margin:0.4375rem 0}h2{font-size:1.875rem;font-weight:normal;margin:0.5rem 0 1.375rem}h3{font-size:1.3125rem;font-weight:normal}.eyebrow{font:0.75rem var(--font);letter-spacing:0.1875rem;color:var(--gold);margin:0}
+button,input{font:0.9375rem var(--font)}button{background:var(--field);color:var(--ink);border:1px solid var(--line);padding:0.75rem 1.0625rem;cursor:pointer}button:hover,button:focus-visible{background:var(--gold-soft);outline:1px solid var(--gold)}button:disabled{opacity:.4;cursor:default}button.active{border-color:var(--gold);color:var(--gold)}.quiet{background:transparent}.quiet.active{background:var(--gold-soft)}small{margin-left:0.625rem;color:var(--muted)}
+.workspace{display:flex;flex-direction:column;flex:1;min-height:0}
+.content{padding:1.875rem;overflow:auto;flex:1;min-width:0}p{line-height:1.6}.toolbar{display:flex;flex-wrap:wrap;gap:0.75rem;margin:1.375rem 0}.note{margin-top:1.875rem;border-left:2px solid var(--line-strong);padding:0.375rem 1.5rem;background:var(--field)}.note p{color:var(--ink);font-size:1rem}
+.roster-layout{display:flex;gap:1.5rem;align-items:flex-start}.table-wrap{flex:1;min-width:0;max-height:47vh;overflow:auto}table{border-collapse:collapse;width:100%;font:0.9375rem var(--font)}th{background:var(--panel-solid);color:var(--gold);font-size:0.75rem;letter-spacing:1px;position:sticky;top:0}td,th{text-align:left;padding:0.75rem 0.625rem;border-bottom:1px solid var(--line-faint)}td button{width:100%;border:0;background:transparent;padding:0;text-align:left;color:inherit}tr.selected{background:var(--gold-soft)}tbody tr{cursor:pointer}tbody tr:hover{background:var(--gold-soft)}aside{width:15.9375rem;flex-shrink:0;background:var(--field);border:1px solid var(--line-faint);padding:1.125rem}aside button{display:block;width:100%;margin-top:0.75rem}aside p{font-size:0.9375rem;color:var(--ink);overflow-wrap:anywhere}
+#feedback{padding:0.75rem 0;color:var(--gold);font:0.9375rem var(--font);line-height:1.5}footer{display:flex;justify-content:space-between;padding:0.875rem 1.5rem;border-top:1px solid var(--line-faint);color:var(--muted);font:0.75rem var(--font)}.modal{position:absolute;inset:0;background:#000b;display:flex;align-items:center;justify-content:center}.dialog{width:33.75rem;max-width:90%;padding:1.875rem;background:var(--panel-solid);border:1px solid var(--line-strong);box-shadow:0 0.625rem 2.5rem #000}label{display:block;font:0.9375rem var(--font)}input{display:block;width:100%;margin-top:0.75rem;padding:0.75rem;background:var(--field-hi);color:var(--ink);border:1px solid var(--line)}#validation{color:#f1b6a1;font-size:0.875rem}
+label.check{display:flex;align-items:center;gap:0.625rem;margin-top:1rem;line-height:1.4}input[type=checkbox]{display:inline-block;flex:none;width:1.125rem;height:1.125rem;margin:0;padding:0}#social-fields>label:not(.check){margin-top:1rem}
+.hint{font:0.875rem var(--font);color:var(--muted)}.spell-list{list-style:none;margin:0.625rem 0;padding:0;font:0.9375rem var(--font);max-height:40vh;overflow:auto;border:1px solid var(--line-faint)}.spell-list li{display:flex;align-items:center;justify-content:space-between;gap:0.625rem;padding:0.5rem 0.625rem;border-bottom:1px solid var(--line-faint)}.spell-list li.picked{background:var(--gold-soft)}.spell-list li button{padding:0.375rem 0.75rem}.spell-list li .pick{flex:1;text-align:left;background:transparent;border:0;padding:0.25rem 0}.tag{font:0.75rem var(--font);color:var(--gold);white-space:nowrap}.spell-filters{display:flex;gap:1rem}.spell-filters label{flex:1}.spell-browser{display:flex;gap:1rem;align-items:flex-start}.spell-browser .spell-list{flex:1;min-width:0;max-height:46vh}.spell-preview{font:0.9375rem var(--font);line-height:1.5;padding:0.25rem 0}.spell-preview h3{margin:0.375rem 0}#spells-feedback{color:var(--gold);font:0.9375rem var(--font);min-height:1.5em}
+.npc-bar{display:flex;align-items:center;gap:1.375rem;margin-bottom:0.75rem}.npc-step{order:3;margin-left:auto;display:flex;gap:0.5rem}.npc-step button{padding:0.5rem 0.875rem}.npc-bar h2{margin:0.25rem 0}.npc-layout{display:flex;gap:1.5rem;align-items:flex-start}#npc aside{width:18.75rem}.npc-main{flex:1;min-width:0}.tabs{display:flex;gap:0.5rem;margin-bottom:1rem}.group{font:0.75rem var(--font);letter-spacing:2px;color:var(--gold);margin:1rem 0 0.375rem}#roster .table-wrap{max-height:60vh}.stat-bars{display:flex;gap:1.125rem;flex-wrap:wrap;font:1rem var(--font);margin-bottom:1.125rem}.stat-bars div{background:var(--field);border-left:2px solid var(--line-strong);padding:0.5rem 0.875rem}.stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.125rem}.stat-grid table{font:0.9375rem var(--font)}.stat-grid td{padding:0.375rem 0.5rem}.stat-grid td:last-child{text-align:right}
+select{display:block;width:100%;margin-top:0.75rem;padding:0.75rem;background:var(--field-hi);color:var(--ink);border:1px solid var(--line);font:0.9375rem var(--font)}
+@media(max-width:1100px){body{font-size:1rem}.content{padding:1.25rem}.roster-layout{gap:0.75rem}aside{width:13.4375rem}header{padding:1rem 1.375rem}}
+.behaviour-table{font:0.9375rem var(--font);margin-bottom:0.75rem}.behaviour-table td{vertical-align:top;padding:0.625rem}.behaviour-table td:first-child{color:var(--gold);white-space:nowrap}.behaviour-table td:nth-child(2){white-space:nowrap}.behaviour-table td:last-child{color:var(--muted)}.behaviour-table tr.differs td:last-child{color:var(--gold)}.danger{color:#ffd9d0;background:#5a1f1a;border:1px solid #d0503c;font:bold 0.9375rem var(--font);padding:0.625rem 0.875rem}.warning{color:#f1b6a1;font:0.9375rem var(--font);border-left:2px solid #c46a4a;padding:0.375rem 0.75rem;background:#2a2222}.behaviour-table.editable tr{cursor:pointer}.behaviour-table.editable tr:hover,.behaviour-table.editable tr:focus{background:var(--gold-soft);outline:1px solid var(--gold)}.option-list{list-style:none;margin:1rem 0;padding:0;font:0.9375rem var(--font)}.option-list li{display:flex;flex-direction:column;gap:0.25rem;padding:0.625rem 0.75rem;border:1px solid var(--line-faint);margin-bottom:0.375rem;cursor:pointer}.option-list li.chosen{border-color:var(--gold);background:var(--gold-soft)}.option-list li:hover{border-color:var(--line)}.option-list li:focus{outline:2px solid var(--gold);outline-offset:1px}.option-list li.current strong{color:var(--gold)}.option-list span{color:var(--muted)}
+.caution{color:#ead79a;font:0.875rem var(--font);border-left:2px solid #c9a646;padding:0.375rem 0.75rem;background:#2a2719}.pending-note{color:#ead79a}
+.class-table th button{background:none;border:0;color:inherit;font:inherit;padding:0;cursor:pointer;text-decoration:underline dotted}.class-table th button.sorted{color:var(--gold)}.class-table tbody tr{cursor:pointer}.class-table td.num{text-align:right;white-space:nowrap}.class-table .tag{margin-left:0.375rem}#class-feedback{color:var(--gold);font:0.9375rem var(--font);min-height:1.5em}.class-detail table td.up{color:#9fd49a}.class-detail table td.down{color:#f1b6a1}
+.meter{letter-spacing:1px;color:var(--gold);white-space:nowrap}.ck{color:var(--muted);font:0.75rem Consolas,monospace;margin-left:0.375rem}.style-group{margin-top:0.625rem}
+.class-detail tr.unused td{color:var(--muted)}.flag-line{margin:2px 0}
+.results-list{list-style:none;padding:0;margin:0.375rem 0;max-height:16.25rem;overflow-y:auto;font:0.875rem var(--font)}.results-list li{padding:0.1875rem 0;border-bottom:1px solid var(--line-faint)}.results-list li.head{color:var(--gold);font-weight:bold;padding-top:0.5rem}.results-list li.fail{color:#f1b6a1}.group-block{margin:0.625rem 0;padding:0.5rem 0.75rem;border-left:2px solid var(--line-faint)}.group-block label{margin-right:0.75rem}#group-progress{color:var(--gold);font:0.9375rem var(--font);min-height:1.5em}#group-progress:empty{display:none}.stats-wide td,.stats-wide th{padding:2px 0.375rem;text-align:right;white-space:nowrap}.stats-wide td:first-child,.stats-wide th:first-child{text-align:left}
+#group-rows,#group-rows td{user-select:none;-webkit-user-select:none}
+.log-list{max-height:none}.log-list li .time{color:var(--muted);margin-right:0.625rem;font-variant-numeric:tabular-nums}.log-list li.sep{color:var(--muted);font-style:italic;border-bottom:1px solid var(--line-faint);padding-top:0.5rem}.log-list li.ok{color:var(--gold)}
+.tabs-spacer{flex:1}#preset-rows tr{cursor:pointer}#preset-rows tr.disabled{opacity:.45;cursor:not-allowed}#preset-rows tr.selected td{background:var(--gold-soft);color:var(--ink)}#ps-name{width:100%}
+td.npc-id{color:var(--muted);white-space:nowrap}
+.copy-red{color:#ff5f4f;font-weight:bold}.copy-yellow{color:var(--gold)}.copy-note{font-weight:normal;font-size:0.875rem;margin-top:0.25rem}
+#crash-banner{margin-bottom:1.125rem}#crash-banner button{padding:0.375rem 0.75rem;margin-left:0.5rem}.path{font:0.8125rem Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}ul.paths{font:0.9375rem var(--font);color:var(--ink);line-height:1.7;padding-left:1.25rem}#opt-feedback{color:var(--gold);font:0.9375rem var(--font);overflow-wrap:anywhere}
+.npc-summary{margin-top:1.375rem;background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}.npc-summary .eyebrow{margin-bottom:0.375rem}#npc-summary-lines{display:grid;grid-template-columns:repeat(auto-fill,minmax(18.75rem,1fr));gap:2px 1.5rem}#npc-summary-lines p{margin:0.375rem 0;font-size:0.9375rem;color:var(--ink);overflow-wrap:anywhere}#npc-summary-lines p.pending-note{color:#ead79a;grid-column:1/-1}#details p.group:first-child{margin-top:0}
+.perk-filters{margin:0.25rem 0 0.75rem}.perk-filters button{padding:0.5rem 0.8125rem}#perks-rows tr.selected td{background:var(--gold-soft);color:var(--ink)}#perks-rows tr.unused td{color:var(--muted)}#perks-status{margin-top:0}
+.detail-box:not(:empty){margin-top:1rem;background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}.detail-box h3{margin-top:0.25rem}
+.ph-list{max-height:50vh}.ph-list li{justify-content:flex-start}.ph-list label.check{margin:0}
+.hotkey-row{align-items:center}.hotkey-box{font:0.9375rem var(--font);padding:0.625rem 1rem;min-width:16.25rem;background:var(--field-hi);border:1px solid var(--line);color:var(--gold)}.hotkey-box.none{color:var(--muted)}.hotkey-box.waiting{border-color:var(--gold);color:#ead79a}
+
+/* 0.7.65 spell sorting and filters */
+.spell-filter-bar{margin:0.5rem 0 0;flex-wrap:wrap}.spell-filter-bar button{padding:0.375rem 0.75rem}
+.spell-filter-panel{border:1px solid var(--line-faint);background:var(--field);padding:0.375rem 0.75rem;margin-top:0.5rem;font:0.875rem var(--font)}
+.tick-row{display:flex;align-items:flex-start;gap:0.75rem;padding:0.3125rem 0;border-bottom:1px solid var(--line-faint)}.tick-row .ticks{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:0.25rem 1rem}.tick-all{display:flex;gap:0.375rem;flex:none}.tick-all button{padding:0.1875rem 0.5625rem;font-size:0.8125rem}.tick-row:last-child{border-bottom:0}
+.tick-row .tick-title{width:4.5rem;flex:none;color:var(--gold);font-weight:bold;padding-top:2px}.tick-row label.check{margin:0;gap:0.375rem}
+.spell-count{margin:0.5rem 0 0}.tag .sub{display:block;color:var(--muted);text-align:right;max-width:15rem;overflow:hidden;text-overflow:ellipsis}
+
+/* 0.7.66 Settings -> Text size */
+.textsize-row{align-items:center}.textsize-box{min-width:7rem;text-align:center;border:1px solid var(--line);background:var(--field);padding:0.6rem 1rem;font:0.9375rem var(--font)}
+
+/* 0.7.68 heading row above the load order's other classes / combat styles */
+tr.extra-heading td{background:var(--field);color:var(--gold);font-weight:bold;letter-spacing:0.0625rem;cursor:default}tbody tr.extra-heading:hover{background:transparent}
+
+/* 0.7.69 yellow note in a class / combat style row */
+.warn-note{color:#ead79a;font-weight:bold}
+
+/* 0.7.71 voice hint: one line each for the current voice, the suggestion and the note */
+#voice-hint{white-space:pre-line}
+
+/* 0.7.73 voice window */
+.no-sample{color:#f08a74;font-weight:bold}
+.voice-sample{color:var(--gold);font:italic 1rem var(--font);margin:0.5rem 0}.voice-lines{white-space:pre-line}
+
+.spell-hide-row{justify-content:flex-end}.spell-hide-row:empty{display:none}
+/* 0.7.131 (item 89): Untick all at the far right of the Filters / Clear filters / Hide plugins row. */#spell-untick,#gspell-untick{margin-left:auto}.hs-list{max-height:45vh;overflow:auto}
+/* 0.7.79 faster spell teaching: tick boxes in Teach spells, several result lines. */#spells-feedback{white-space:pre-line}.spell-list li .spell-tick{margin:0 0.5rem 0 0;flex-shrink:0;cursor:pointer}
+
+/* 0.7.82 (user 2026-11-23): Hide <spell> and Hidden spells… stack under the Teach button in the detail pane. */.spell-side{width:20.625rem;flex-shrink:0;display:flex;flex-direction:column}.spell-side-tools{display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;margin-top:0.5rem}.spell-side-tools button{margin:0}
+/* 0.7.82: Relationship with you is a button in the Follower & relationship pop-up. */#social-rank-button{display:block;margin:0.625rem 0}
+/* 0.7.87: red tag for Aggression above Aggressive (roster, NPC details, Group Edit list). */
+.tag.risk-tag{display:inline-block;margin-left:0.5rem;padding:0.0625rem 0.375rem;color:#ffd9d0;background:#5a1f1a;border:1px solid #d0503c;font-weight:bold}
+
+/* 0.7.88: Disposition column; the red tag opens the cell, so no left margin there */
+.disposition{white-space:nowrap}
+.tag.risk-tag.first{margin-left:0}
+
+/* 0.7.89 Follower & relationship window: on/off toggles (glowing = on) and greyed ranks */
+.toggle{border:1px solid var(--line);background:var(--field);color:var(--muted);min-width:11rem}
+.toggle.on{border-color:var(--gold);background:var(--gold-soft);color:var(--ink);box-shadow:0 0 0.5rem 0.125rem rgba(232,196,106,0.75)}
+.toggle.mixed{border-color:var(--line-strong);background:var(--gold-soft);color:var(--gold);box-shadow:0 0 0.25rem rgba(232,196,106,0.4)}
+#fp-rank-table tr.unused td{opacity:0.45;cursor:not-allowed}
+#fp-rank-table tbody tr{cursor:pointer}
+/* 0.7.90 (user 2026-11-25): a spell the NPC already knows is greyed in Teach spells (still clickable to read it). */.spell-list li.known .pick{color:var(--muted)}.spell-list li.known .tag{color:var(--muted)}.spell-list li.known.picked .pick{color:var(--muted)}#spells-unlearn-confirm{margin:0.5rem 0}
+
+/* ==== 0.7.125 Stage L (docs/PLAN-MENU-TOUCHUP.md decisions 1-21, MENU-STYLE-GUIDE.md): Quest Search and Notification
+   Overlay's look. The tokens, their Thalmor defaults (QSNO iTheme 0), the key caps, chips, folder tabs, the "More below"
+   bar and the wider scroll bar are copied from QSNO view/overlay.css (same author); menu.js (its copy of QSNO's
+   view/boxes.js presets) overwrites the tokens with the colour preset picked in QSNO. ==== */
+:root{--font:"Futura Condensed","Futura","Segoe UI",sans-serif;--ink:#e8e0cc;--muted:#a39a86;--gold:#c9a961;--gold-soft:rgba(201,169,97,0.14);
+  --panel:rgba(12,10,8,0.94);--line:rgba(201,169,97,0.35);--line-faint:rgba(201,169,97,0.15);--field:rgba(255,255,255,0.05);--warn:#d08a6a;
+  --panel-solid:rgba(12,10,8,0.98);--line-mid:rgba(201,169,97,0.5);--line-strong:rgba(201,169,97,0.55);--glow-lo:rgba(201,169,97,0.25);
+  --glow-hi:rgba(201,169,97,0.75);--glow-tab:rgba(201,169,97,0.45);--glow-tab-in:rgba(201,169,97,0.18);--on-gold:#12100c;
+  --field-hi:rgba(255,255,255,0.07);--hover:rgba(255,255,255,0.05)}
+header{padding:0.9rem 1.5rem;background:var(--panel-solid);border-bottom:0}
+header h1{display:flex;align-items:baseline;gap:1rem;margin:0;font-size:1.5rem}
+.brand{color:var(--gold);letter-spacing:0.06em;text-transform:uppercase}
+.page-name{color:var(--ink)}.page-name:empty{display:none}.page-name::before{content:"\2014";color:var(--muted);margin-right:1rem}
+header #build{font-size:0.8rem;color:var(--muted);margin:0 1.25rem}
+kbd{border:1px solid var(--line);padding:0 0.28rem;margin-left:0.4rem;color:var(--ink);font-family:inherit;font-size:0.85em}
+/* top tabs (decision 1) and the smaller second row (decisions 4, 5): QSNO's folder tabs */
+.top-tabs{display:flex;flex-wrap:wrap;gap:0.4rem;padding:0.4rem 1.5rem 0;border-bottom:1px solid var(--line);background:var(--panel-solid);flex:none}
+.top-tabs button{padding:0.6rem 1.4rem;color:var(--muted);background:rgba(0,0,0,0.35);border:1px solid var(--line-faint);border-bottom:0;
+  text-transform:uppercase;letter-spacing:0.06em;font-size:0.95rem;margin-bottom:-1px}
+.top-tabs button.active{color:var(--ink);background:var(--gold-soft);border-color:var(--gold);box-shadow:0 0 0.55rem var(--glow-tab),inset 0 0 0.4rem var(--glow-tab-in)}
+.sub-tabs{display:flex;align-items:flex-end;gap:0.4rem;padding:0.5rem 1.5rem 0;border-bottom:1px solid var(--line);flex:none}
+.sub-tabs button{min-width:7.5rem;white-space:nowrap;text-align:center;padding:0.4rem 1.1rem;font-size:0.85rem;color:var(--muted);
+  background:rgba(0,0,0,0.35);border:1px solid var(--line-faint);border-bottom-color:var(--line);margin-bottom:-1px}
+.sub-tabs button:hover{color:var(--ink);border-color:var(--line-mid);border-bottom-color:var(--line)}
+.sub-tabs button.active,.sub-tabs button.active:hover{color:var(--gold);background:var(--panel-solid);border-color:var(--line);border-bottom-color:transparent;padding-top:0.55rem}
+.sub-tabs.in-page{padding:0;margin-bottom:1rem}
+/* glowing on/off: the Follower window's toggles, the settings' On/Off buttons and the filter chips (decision 10) */
+.toggle{border:1px solid var(--line);background:var(--field);color:var(--muted);min-width:6rem}
+.toggle.on,.chip.on{border-color:var(--gold);background:var(--gold-soft);color:var(--ink);box-shadow:0 0 0.5rem 0.125rem var(--glow-hi)}
+.toggle.mixed{border-color:var(--line-strong);background:var(--gold-soft);color:var(--ink);box-shadow:0 0 0.25rem var(--glow-lo)}
+#follower-page .toggle{min-width:11rem}
+.chip{font:inherit;font-size:0.8rem;letter-spacing:0.06em;text-transform:uppercase;padding:0.25rem 0.7rem;color:var(--muted);background:transparent;border:1px solid var(--line);cursor:pointer}
+.chip:hover{border-color:var(--gold)}.chip:disabled{opacity:0.4;cursor:default}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
+/* Settings rows: name, On/Off button, what the current choice does (A7) */
+.opt-row{display:flex;align-items:center;gap:1rem;padding:0.5rem 0;border-bottom:1px solid var(--line-faint)}.opt-row:last-child{border-bottom:0}
+.opt-label{width:15rem;flex:none;font-size:1rem}.opt-tip{flex:1;margin:0}
+#opt-feedback{position:sticky;top:0;z-index:2;background:var(--panel-solid);margin:0;padding:0.5rem 0}#opt-feedback:empty{display:none}
+#feedback:empty{display:none}
+.roster-banner>*{margin:0 0 0.75rem}
+/* our own tooltip box (A16: PrismaUI draws no title tooltips) */
+#tip{position:fixed;z-index:60;max-width:28rem;padding:0.45rem 0.7rem;background:var(--panel-solid);border:1px solid var(--line-strong);color:var(--ink);
+  font-size:0.85rem;line-height:1.4;pointer-events:none;box-shadow:0 0.25rem 1rem #000b}
+/* "More below: scroll down" (A11, QSNO's .s-more) and the wider scroll bar on a list that scrolls */
+.modal{z-index:30}
+.more-below{position:fixed;z-index:20;height:2rem;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0.2rem;font-size:0.8rem;
+  color:var(--gold);letter-spacing:0.08em;text-transform:uppercase;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,0),var(--panel-solid) 60%)}
+.more-below.in-modal{z-index:40}
+::-webkit-scrollbar{width:0.4rem;height:0.4rem}::-webkit-scrollbar-thumb{background:var(--line)}::-webkit-scrollbar-track{background:transparent}
+.scrolls::-webkit-scrollbar{width:0.7rem}.scrolls::-webkit-scrollbar-track{background:var(--line-faint)}.scrolls::-webkit-scrollbar-thumb{background:var(--line-strong);min-height:2rem}
+/* A12: every table's scroll bar starts below its header row (--npcb-head is the header's height, set by menu.js) */
+.table-wrap::-webkit-scrollbar-track{margin-top:var(--npcb-head,0px)}
+footer#key-bar{padding:0.5rem 1.5rem;border-top:1px solid var(--line-faint)}
+/* 0.7.128 actor page redesign (docs/PLAN-ACTOR-PAGE-REDESIGN.md, open item 77): seven tabs; each has a narrow left
+   column with only its buttons, a top-right box (content, or the open picker's info box) and a wide area under both
+   (the picker's table across the full width). With nothing top right, the wide area sits beside the left column. */
+#npc .npc-grid{display:grid;grid-template-columns:12.5rem minmax(0,1fr);grid-template-areas:"side top" "wide wide";gap:1rem 1.25rem;align-items:start}
+#npc .npc-grid.no-top{grid-template-areas:"side wide"}
+#npc .npc-grid.no-top #npc-top{display:none}
+#npc .npc-side{grid-area:side}
+#npc .npc-side-box,#npc .npc-apply{background:var(--field);border:1px solid var(--line-faint);padding:0.875rem}
+#npc .npc-side aside{width:auto;background:none;border:0;padding:0}
+#npc-dock button{display:block;width:100%;margin-top:0.75rem}
+#npc-dock .toolbar{display:block;margin:0}
+#npc-dock p.hint{font-size:0.8125rem;margin:0.75rem 0 0}
+#npc-dock > div > p.group:first-child{margin-top:0}
+#npc-dock > div:not([hidden]) ~ div:not([hidden]){margin-top:1rem}
+aside button.active,#npc-dock button.active{border-color:var(--gold);background:var(--gold-soft);color:var(--ink)}
+#npc-top{grid-area:top;min-width:0}
+#npc-wide{grid-area:wide;min-width:0}
+#npc-info > div,#npc-info > .class-detail{margin:0}
+#npc-info .class-detail{background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}
+#npc-info .class-detail:empty{display:none}
+#info-spells p{margin:0.25rem 0}
+#npc-pages section > .npc-bar{display:none}
+#npc-pages .modal.inline,#npc-pages section.inline{position:static;display:block;background:none;inset:auto;z-index:auto}
+#npc-pages .inline .dialog{width:auto;max-width:none;padding:0;background:none;border:0;box-shadow:none}
+/* Revive glows while the Actor is dead (guide 8.7, 9.1: gold = active). */
+button.glow{border-color:var(--gold);color:var(--ink);background:var(--gold-soft);box-shadow:0 0 0.5rem 0.125rem var(--glow-hi)}
+/* Current settings: three columns, its own scroll bar at normal sizes; at large text the page scrolls as one. */
+.npc-summary .settings-wrap{max-height:var(--settings-h,30vh)}
+.settings-table td{padding:0.375rem 0.75rem}
+.settings-table tr.pending td{color:#ead79a}
+.settings-table tr.link{cursor:pointer}
+.settings-table tr.link:hover td{background:var(--hover)}
+.tab-tag{font:0.6875rem var(--font);letter-spacing:0.125rem;color:var(--gold);border:1px solid var(--line);padding:0.0625rem 0.375rem;text-transform:uppercase}
+html.big .npc-summary .settings-wrap{max-height:none}
+/* Class preview: Warrior / Thief / Mage pages, each Health / Magicka / Stamina, then six skills, "now -> with". */
+.cpreview-head{display:flex;align-items:center;gap:0.5rem;margin:0.75rem 0 0.375rem}
+.cpreview-head .eyebrow{margin:0}
+.cpreview-head button{min-width:0;padding:0.125rem 0.625rem}
+.cpreview-dots{color:var(--muted);letter-spacing:0.125rem;font-size:0.75rem}
+table.cpreview{border-collapse:collapse;width:auto}
+table.cpreview td{padding:0.1875rem 0.5rem 0.1875rem 0;white-space:nowrap;border:0}
+table.cpreview td.lab{color:var(--muted);padding-left:0.75rem}
+table.cpreview td.lab:first-child{padding-left:0}
+table.cpreview tr.hms td{font-weight:600;border-bottom:1px solid var(--line-faint)}
+table.cpreview .up{color:#8fd18f}
+table.cpreview .down{color:#f1a08a}
+.preview-under{display:flex;flex-wrap:wrap;gap:1rem;margin-top:0.75rem}
+.preview-under > div{background:var(--field);border:1px solid var(--line-faint);padding:0.625rem 0.875rem}
+/* Group edit is a Roster mode (open item 76). */
+.roster-tools{display:flex;align-items:center;gap:1rem;margin:0 0 0.75rem}
+.roster-tools .hint{margin:0}
+/* Q11: at large text the title row and the Actor's eyebrow line fold away (Back, name, Previous / Next stay). */
+html.slim header{padding:0.375rem 1rem}
+html.slim header .brand{display:none}
+html.slim .npc-bar{margin-bottom:0.375rem}
+html.slim .npc-bar .eyebrow{display:none}
+html.slim .content{padding:0.75rem 1rem}
+/* Open item 72: the Working box, large and centred, while an action is pending. */
+.working-veil{position:fixed;inset:0;z-index:60;background:#000a;display:flex;align-items:center;justify-content:center}
+.working-veil[hidden]{display:none}
+.working-box{width:36rem;max-width:80vw;padding:2.5rem 3rem;text-align:center;background:var(--panel-solid);border:1px solid var(--gold);box-shadow:0 0 2rem #000,0 0 0.75rem var(--glow-lo)}
+.working-box h2{margin:1rem 0 0.75rem;font:600 2.25rem var(--font);color:var(--gold);letter-spacing:0.04em}
+.working-box p{margin:0.5rem 0;font-size:1.125rem;color:var(--ink)}
+.working-box .hint{color:var(--muted);font-size:0.9375rem}
+.working-box .working-esc{margin-top:1.5rem;color:var(--muted);font-size:0.9375rem}
+.working-spin{width:3rem;height:3rem;margin:0 auto;border:0.3rem solid var(--line);border-top-color:var(--gold);border-radius:50%}
+/* Open item 78: a greyed button lets the mouse through, so its tip (with the reason) can still be shown (menu.js). */
+button:disabled{pointer-events:none}
+.settings-table .sep{display:none}
+/* 0.7.129 redesign round 2 (item 83, docs/NOTES-0826-REDESIGN-ROUND2.md). */
+/* The last-action line shows only on the Notification log (and for a refusal or a lost roster, see menu.js). */
+#feedback:empty{display:none}
+/* Lines that repeat a button's tooltip show only on the Group edit pages (they have no such button). */
+#npc-pages .group-only{display:none}
+/* Q-R2-1: the open picker's Apply button in its own frame under the left buttons; fixed width, "Apply:" above the
+   name, a long name cut with "...". */
+#npc .npc-apply{margin-top:0.75rem}
+#npc-apply button{display:block;width:100%;min-width:0;padding:0.375rem 0.5rem;text-align:center}
+#npc-apply .apply-verb{display:block;font-size:0.75rem;letter-spacing:0.08em;color:var(--muted)}
+#npc-apply button:not(:disabled) .apply-verb{color:var(--gold)}
+#npc-apply .apply-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The info pane above a picker table keeps one size (the left column's height, at least 20rem) and scrolls inside. */
+#npc .npc-grid.fixed-info{align-items:stretch}
+/* 0.7.131 (item 92, Q-R3-1): every picker's Apply frame (and Teach) sits at the bottom of the left column, directly
+   above the search box / table, wherever the buttons above end. */
+#npc .npc-grid.fixed-info .npc-side{align-self:stretch;display:flex;flex-direction:column}
+#npc .npc-grid.fixed-info .npc-apply{margin-top:auto}
+#npc .npc-grid.fixed-info .npc-side-box{margin-bottom:0.75rem}
+#npc .npc-grid.fixed-info #npc-top{position:relative;min-height:21.5rem;min-height:min(21.5rem,36vh)}
+#npc .npc-grid.fixed-info #npc-info{position:absolute;inset:0;display:flex;flex-direction:column}
+#npc .npc-grid.fixed-info #info-spells p:not(:empty){margin:0 0 0.5rem}
+#npc .npc-grid.fixed-info #npc-info > .class-detail{flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}
+#npc .npc-grid.fixed-info #info-spells:empty,#info-spells p:empty{display:none}
+/* Class preview: the arrows frame the table; the page title a little stronger; no page dots. */
+.cpreview-head{width:42rem;max-width:100%}
+.cpreview-head .cpreview-title{flex:1;margin:0;text-align:center;font-size:0.9375rem;font-weight:700;letter-spacing:0.1rem;color:var(--gold)}
+table.cpreview{table-layout:fixed;width:42rem}
+table.cpreview td.lab{width:7.5rem}
+table.cpreview td:not(.lab){width:6.5rem}
+/* Combat style pages (General / Weapons / Melee Atk / Bashes / Range): compact rows, no wide gap. */
+.spreview-head{width:46rem;max-width:100%}
+table.spreview{border-collapse:collapse;width:auto;margin:0}
+table.spreview td{padding:0.1875rem 1.25rem 0.1875rem 0;border:0;border-bottom:1px solid var(--line-faint);white-space:nowrap}
+table.spreview tr.sub td{padding-top:0.5rem;color:var(--gold);font-size:0.8125rem;letter-spacing:0.08em;border-bottom:0}
+table.spreview tr.unused td{color:var(--muted)}
+/* Search fields: the word Search as greyed text inside the box. */
+input::placeholder{color:var(--muted);opacity:0.8}
+.spell-filters > input{width:100%;box-sizing:border-box;margin-top:0}
+/* Spells: School and Sort as cycle buttons side by side, each as wide as its longest label (menu.js sets min-width). */
+.cycle-row{display:flex;gap:0.75rem;margin:0.5rem 0}
+.cycle-row button{text-align:left;white-space:nowrap}
+.spell-count-inline{margin-left:0.75rem}
+button.cycle{display:inline-grid;text-align:left}
+button.cycle > span{grid-area:1/1}
+button.cycle > .cycle-sizer{visibility:hidden}
+button.cycle > .cycle-now{color:var(--ink)}
+#npc .npc-grid.fixed-info #npc-info > #spell-pane{display:flex;flex-direction:column;overflow:hidden}
+#spell-pane #spell-preview{flex:1;min-height:0;overflow-y:auto;padding:0}
+#spell-pane .spell-side-tools{display:flex;flex-direction:row;align-items:center;gap:0.75rem;margin-top:0.625rem;flex:none}
+#spell-pane .spell-side-tools button{margin:0}
+/* Combat style pages: the table as wide as its arrow row, so › sits at the table's right edge (as on Class). */
+table.spreview{table-layout:fixed;width:46rem;max-width:100%}
+table.spreview td:first-child{width:30rem;white-space:normal}
+table.spreview td:nth-child(2){width:7rem}
+#npc .npc-grid.fixed-info #npc-info > .class-detail > h3:first-child{margin-top:0}
+#npc .npc-grid.fixed-info #npc-info > .class-detail::-webkit-scrollbar,#spell-pane #spell-preview::-webkit-scrollbar{width:0.7rem}
+#npc .npc-grid.fixed-info #npc-info > .class-detail::-webkit-scrollbar-track,#spell-pane #spell-preview::-webkit-scrollbar-track{background:var(--line-faint)}
+#npc .npc-grid.fixed-info #npc-info > .class-detail::-webkit-scrollbar-thumb,#spell-pane #spell-preview::-webkit-scrollbar-thumb{background:var(--line-strong);min-height:2rem}
+/* 0.7.131 (items 94, 95): Known spells as a table; the last column holds Remove (or where the spell comes from). */
+.known-wrap{max-height:40vh}
+.known-table td:nth-child(4){text-align:right;white-space:nowrap}
+.known-table td:last-child{text-align:right;white-space:nowrap}
+.known-table td:last-child button{display:inline-block;width:auto;margin:0;padding:0.125rem 0.625rem}
+.known-table th:nth-child(4){text-align:right}
+.known-table th:last-child,.known-table td:last-child{width:14rem}
+/* 0.7.131 Group edit parity: Group edit uses the Actor page's areas; its spell info pane works like #spell-pane. */
+#group-progress:empty{display:none}
+#group-progress{margin:0 0 0.5rem}
+#npc .npc-grid.fixed-info #npc-info > #gpanel-top{display:flex;flex-direction:column;overflow:hidden}
+#gpanel-top #gspell-preview{flex:1;min-height:0;overflow-y:auto;padding:0}
+#gpanel-top .spell-side-tools{display:flex;flex-direction:row;align-items:center;gap:0.75rem;margin-top:0.625rem;flex:none}
+#gpanel-top .spell-side-tools button{margin:0}
+#gpanel-top #gspell-preview::-webkit-scrollbar{width:0.7rem}
+#gpanel-top #gspell-preview::-webkit-scrollbar-track{background:var(--line-faint)}
+#gpanel-top #gspell-preview::-webkit-scrollbar-thumb{background:var(--line-strong);min-height:2rem}
+#gpanel-top > p.hint{margin:0.5rem 0 0}
+#group-results-box{margin-top:1rem}
+#npc aside .hint{font-size:0.8125rem;margin:0.75rem 0 0}

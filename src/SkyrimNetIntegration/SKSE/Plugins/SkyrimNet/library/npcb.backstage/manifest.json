@@ -1,0 +1,10 @@
+{
+  "id": "npcb.backstage",
+  "type": "bundle",
+  "title": "SolCitrin Actor Builder Backstage Filters",
+  "tagline": "Exclude Actor Builder Actors who are backstage from SkyrimNet participation and new memories.",
+  "description": "Optional SolCitrin Actor Builder integration. Requires NPCBuilder.esp with NPCB_BackstageFaction. Does not cancel existing tasks or erase memories.",
+  "author": "SolCitrin",
+  "version": "0.1.0",
+  "min_skyrimnet_version": "0.25.0"
+}
