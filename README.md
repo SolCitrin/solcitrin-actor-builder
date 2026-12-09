@@ -5,7 +5,7 @@ An SKSE plugin with a Prisma UI menu, two plugins and a set of Papyrus scripts f
 make each of them who you want: race, name, voice, class, combat style, spells, behaviour and relationship. Send them
 out into the world, take them along as followers, bring them back when you are done. No Creation Kit, no restart.
 
-**Download:** [ModHold](https://modholdmods.com/g/skyrim-se/mods/3972/solcitrin-actor-builder)
+**Download:** the zip on this repository's Releases page.
 
 ## Who is this for
 I wanted to create my own followers to be used in SkyrimNet, so I learned to use the CreationKit. I hated having to
@@ -63,7 +63,7 @@ More is planned, and requests are welcome (open an issue).
 - **NPC Preset Applier:** gives an Actor a new face from a RaceMenu preset.
 
 **My mods**
-- [Quest Search and Notification Overlay](https://modholdmods.com/g/skyrim-se/mods/2145/qsno-quest-search-and-notification-overlay):
+- **Quest Search and Notification Overlay (QSNO):**
   notifications are easier to read.
 
 ## Compatibility
@@ -113,7 +113,7 @@ menu. Your presets stay in `SKSE/Plugins/NPCB/Presets`, so they are still there 
 2. **Settings > Help > Create bug report** packs everything needed into one .zip and shows it in Windows Explorer.
 3. **Report on GitHub** opens a new issue here: drag the .zip into it and fill in the short form.
 
-No GitHub account? Post on the bug tab of the ModHold page, with a link to the .zip.
+No GitHub account? Post on the bug tab of the mod page you downloaded it from, with a link to the .zip.
 
 ## Building
 Windows, Visual Studio 2022 (C++ desktop workload), Python 3 and Microsoft Edge (for the browser tests).
