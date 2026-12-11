@@ -1,4 +1,4 @@
-SolCitrin Actor Builder 1.0.0
+SolCitrin Actor Builder 1.0.1
 =============================
 
 Description
@@ -86,6 +86,11 @@ menu.
 
 Your saved NPC looks (the presets) stay in SKSE/Plugins/NPCB/Presets (with Mod Organizer 2: the overwrite folder), so
 they are still there if you install Actor Builder again. Some leftover script data stays in the save; it is harmless.
+
+Changelog
+---------
+1.0.1: fixes a rare crash at launch / on the main menu caused by how the menu's key hook was installed.
+1.0.0: first release.
 
 Bug reports
 -----------

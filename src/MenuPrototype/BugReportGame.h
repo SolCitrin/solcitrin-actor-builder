@@ -7,7 +7,7 @@
 // 0.7.56 Options page + bug report, game side (BugReport.cpp). Pure rules: BugReport.h and Settings.h.
 namespace NPCB::BugReport
 {
-    inline constexpr const char* menuBuild = "1.0.0";
+    inline constexpr const char* menuBuild = "1.0.1";
 
     void DataLoaded();                       // reads Settings.json, checks the newest Crash Logger file once
     std::string TakeCrashNotice();           // main thread, once per launch: the notice text or "" (marks the crash seen)

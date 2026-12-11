@@ -134,8 +134,12 @@ namespace
             }
         }
 #ifndef NPCB_MENU_TESTING
+        else if (message->type == SKSEMessagingInterface::kMessage_InputLoaded) {
+            // 1.0.1: written before the main menu, while no input runs yet (shared input rule R1); it still wraps (runs
+            // before) Wheeler's and SKSE Menu Framework's hooks, which they write at plugin load.
+            NPCB::Prisma::InstallInputHook();
+        }
         else if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
-            NPCB::Prisma::InstallInputHook(); // 0.7.78: at kDataLoaded, so it wraps (runs before) other mods' input hooks
             NPCB::Prisma::Initialize();
             NPCB::Appearance::DataLoaded();
             NPCB::Spells::DataLoaded();
@@ -144,6 +148,7 @@ namespace
             NPCB::BugReport::DataLoaded(); // 0.7.56 Settings.json + newest crash check
             NPCB::Casing::DataLoaded(); // 0.7.57 race names as the records spell them
             NPCB::RequiemPerks::DataLoaded(); // 0.7.60 Requiem Auto NPC Patcher's rules for Actors
+            NPCB::Prisma::OpenInputGate(); // 1.0.1 (rule R2): LAST, the input hook acts only from here on
         }
 #endif
         else if (message->type == SKSEMessagingInterface::kMessage_NewGame ||
@@ -175,7 +180,7 @@ namespace
     {
         SKSEPluginVersionData version{};
         version.dataVersion = SKSEPluginVersionData::kVersion;
-        version.pluginVersion = 0x01000000; // 1.0.0 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
+        version.pluginVersion = 0x01000010; // 1.0.1 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
         for (std::size_t i = 0; i < sizeof(pluginName); ++i) {
             version.name[i] = pluginName[i];
         }

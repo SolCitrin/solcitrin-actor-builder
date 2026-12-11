@@ -144,7 +144,7 @@ with the script sources of Skyrim, SKSE64 and RaceMenu on the import path. `pyth
 **The plugins.** `NPCBuilder.esp` (with `Seq/NPCBuilder.seq` and the Actors' FaceGen files) and `NPCBBackstageCell.esp`
 are not kept here: take them from the release download (edit them in xEdit or the Creation Kit) and put them in
 `build\plugin-inputs\` as `tools/package_release.py` lists. `python -I tools/package_release.py` then builds the
-release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.0.0/`.
+release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.0.1/`.
 
 ## Repository layout
 | Path | What |
@@ -155,10 +155,14 @@ release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.0.0/`.
 | `src/SkyrimNetIntegration/` | the two SkyrimNet backstage filters |
 | `tests/prisma-browser.html` | the menu's browser tests |
 | `tools/` | build, test, starter-look, .pex header and packaging scripts |
-| `packaging/1.0.0/` | the download's README.txt, licence and third-party notices |
+| `packaging/1.0.1/` | the download's README.txt, licence and third-party notices |
 
 The source keeps its first working name in places (NPC Builder, `NPCB`), for example the DLL, the plugins and the
 settings folder, so that saves and settings carry over.
+
+## Changelog
+- **1.0.1:** fixes a rare crash at launch / on the main menu caused by how the menu's key hook was installed.
+- **1.0.0:** first release.
 
 ## Licence
 Copyright (C) 2026 SolCitrin.

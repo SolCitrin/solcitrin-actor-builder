@@ -684,7 +684,7 @@ namespace NPCB::Startup
         // 0.7.113: CommonLibSSE-NG v16 opens its own "<plugin name>.log" (= NPCBMenu.log, truncated) unless told not to;
         // Actor Builder writes that file itself (Plugin.cpp Log), so CommonLib's log stays off.
         SKSE::Init(static_cast<const SKSE::LoadInterface*>(skse), { .log = false });
-        SKSE::AllocTrampoline(64); // 0.7.78: the input hook (Prisma::InstallInputHook) is written at kDataLoaded
+        SKSE::AllocTrampoline(64); // 0.7.78: the input hook (Prisma::InstallInputHook; 1.0.1: written at kInputLoaded, 14 bytes)
         Appearance::Initialize();
         Spells::Initialize();
         Behaviour::Initialize();

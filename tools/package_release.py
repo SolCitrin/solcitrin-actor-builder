@@ -1,13 +1,13 @@
-"""Builds the SolCitrin Actor Builder 1.0.0 download: one folder that goes into Data, then one zip.
+"""Builds the SolCitrin Actor Builder 1.0.1 download: one folder that goes into Data, then one zip.
 
 Sources (each named explicitly; nothing else is shipped):
-  build/menu-package       NPCBMenu.dll 1.0.0, the Prisma view, the 20 starter looks (tools/Build.ps1)
+  build/menu-package       NPCBMenu.dll 1.0.1, the Prisma view, the 20 starter looks (tools/Build.ps1)
   build/pex-scrubbed       the 11 compiled scripts, compiler user/PC name replaced (tools/scrub_pex_header.py)
   src/Scripts/*.psc        their sources -> Source/Scripts
   build/plugin-inputs/...  NPCBuilder.esp, Seq/NPCBuilder.seq, facegeom/*.nif, facetint/*.dds and
                            NPCBBackstageCell.esp, taken from the release download (they are not kept in this repository)
   src/SkyrimNetIntegration/SKSE/...    the two SkyrimNet backstage filters
-  packaging/1.0.0/         README.txt (top level), licence + third-party notices (next to the DLL)
+  packaging/1.0.1/         README.txt (top level), licence + third-party notices (next to the DLL)
 No source code of the DLL goes in. Nothing is overwritten: the output folder and zip must not exist yet.
 
 Usage: python -I tools/package_release.py
@@ -18,7 +18,7 @@ import shutil
 import sys
 import zipfile
 
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 NAME = f'SolCitrin Actor Builder {VERSION}'
 project = pathlib.Path(__file__).resolve().parent.parent
 work = project / 'build'

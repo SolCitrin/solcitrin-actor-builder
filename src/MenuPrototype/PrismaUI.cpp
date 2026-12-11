@@ -27,6 +27,7 @@
 #include "Looks.h"
 #include "Hotkey.h"
 #include "Settings.h"
+#include "SolCitrinInput.h"
 #include <Windows.h>
 #pragma warning(push, 0)
 #include <PrismaUI_API.h>
@@ -684,8 +685,8 @@ namespace NPCB::Prisma
         // still gets every key: PrismaUI hands it typing through its window hook, not through the game's input events.
         // Same method as the user's Quest Search Overlay (tested in full LoreRim): wrap the call where
         // BSInputDeviceManager hands each frame's input events to every listener (RELOCATION_ID(67315, 68617) + 0x7B,
-        // the call Wheeler, SKSE Menu Framework and others hook), installed at kDataLoaded so it wraps theirs and runs
-        // first. Actor Builder's own key handling (Esc, the Options hotkey box, Shift) reads the whole list before the
+        // the call Wheeler, SKSE Menu Framework and others hook). 1.0.1: installed at kInputLoaded (see InstallInputHook);
+        // Wheeler and SKSE Menu Framework hook at plugin load, so this still wraps theirs and runs first. Actor Builder's own key handling (Esc, the Options hotkey box, Shift) reads the whole list before the
         // keyboard events are taken out; mouse and controller events pass (PrismaUI's cursor uses the mouse events). ----
         std::atomic<std::uint32_t> keysKept{0};
         std::atomic<bool> firstKeptLogged{false};
@@ -719,10 +720,15 @@ namespace NPCB::Prisma
             }
         }
 
+        // 1.0.1 (shared input rule R2): from kInputLoaded until the end of Actor Builder's kDataLoaded work the hook hands
+        // every event on untouched; OpenInputGate() opens it.
+        SolCitrinInput::Gate inputGate;
+
         struct DispatchInputEvent
         {
             static void thunk(RE::BSTEventSource<RE::InputEvent*>* dispatcher, RE::InputEvent** events)
             {
+                if (!inputGate.IsOpen()) { func(dispatcher, events); return; }
                 if (events && *events && Settings::frameworkCapture.load()) { FrameworkCapture(events); }
                 if (events && *events && ownsMenu.load()) {
                     escapeInput.ProcessEvent(events, nullptr); // our own handling sees every key first
@@ -759,10 +765,31 @@ namespace NPCB::Prisma
                 target.address() - REL::Module::get().base(), opcode).c_str());
             return;
         }
-        DispatchInputEvent::func = SKSE::GetTrampoline().write_call<5>(target.address(), DispatchInputEvent::thunk);
-        Startup::LogBridge(std::format("Input: dispatch hook installed at SkyrimSE+{:X}; previous target SkyrimSE+{:X} (another value than "
-            "the game's own means another mod hooked it earlier; Actor Builder runs before it).",
-            target.address() - REL::Module::get().base(), DispatchInputEvent::func.address() - REL::Module::get().base()).c_str());
+        // 1.0.1 (launch crash EXCEPTION_BREAKPOINT just below SkyrimSE+CD8FBB): until 1.0.0 this hook was written at
+        // kDataLoaded, while the game's input thread may already run this call, and SKSE's write_call is not atomic.
+        // Now (shared input rules R1, R2, R5): written at kInputLoaded, before the main menu and before input runs, with
+        // the shared SolCitrinInput::WriteCall5 (previous target stored first, then one atomic store). "Hook last to run
+        // first" (0.7.78) was never needed: Wheeler and SKSE Menu Framework hook at plugin load, so a hook written at
+        // kInputLoaded still wraps theirs and runs first (Q with the menu open does not reach Wheeler). Until
+        // OpenInputGate() the thunk only hands events on.
+        const auto site = target.address();
+        std::uintptr_t previous = 0;
+        const char* how = "";
+        const bool ok = SolCitrinInput::WriteCall5(site, reinterpret_cast<const void*>(&DispatchInputEvent::thunk),
+            SKSE::GetTrampoline().allocate(14), [&previous](std::uintptr_t prev) { previous = prev; DispatchInputEvent::func = prev; }, &how);
+        if (!ok) {
+            Startup::LogBridge(std::format("Input: dispatch hook NOT installed ({}); keys pressed in the menu still reach other mods.", how).c_str());
+            return;
+        }
+        Startup::LogBridge(std::format("Input: dispatch hook installed at SkyrimSE+{:X} ({}) at kInputLoaded; previous target SkyrimSE+{:X} "
+            "(another value than the game's own means another mod hooked it earlier; Actor Builder runs before it).",
+            site - REL::Module::get().base(), how, previous - REL::Module::get().base()).c_str());
+    }
+
+    void OpenInputGate()
+    {
+        inputGate.Open();
+        Startup::LogBridge("Input: Actor Builder finished loading; the input hook now acts (until now it passed every key on untouched).");
     }
 
     bool Available() noexcept { return ready.load(); }
