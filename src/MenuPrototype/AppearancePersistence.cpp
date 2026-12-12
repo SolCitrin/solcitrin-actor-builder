@@ -4,6 +4,7 @@
 #include "AppearancePersistence.h"
 #include "StartupState.h"
 #include "TintPath.h"
+#include "PathText.h"
 #include "VoiceCatalog.h"
 #include "CombatStyleCatalog.h"
 #include "ClassCatalog.h"
@@ -95,13 +96,13 @@ namespace NPCB::Appearance
             std::filesystem::create_directories(folder, error);
             auto target = folder / source.filename();
             for (int n = 1; std::filesystem::exists(target, error) && n < 100; ++n) {
-                target = folder / (source.stem().string() + "-" + std::to_string(n) + source.extension().string());
+                target = folder / std::filesystem::path(source.stem()).concat("-" + std::to_string(n)).concat(source.extension().native());
             }
             std::filesystem::rename(source, target, error);
             if (error) {
                 std::error_code copyError;
                 if (!std::filesystem::copy_file(source, target, std::filesystem::copy_options::none, copyError)) {
-                    Log("Snapshot " + source.filename().string() + " could not be moved out of RaceMenu's preset folder: " + error.message());
+                    Log("Snapshot " + PathText(source.filename()) + " could not be moved out of RaceMenu's preset folder: " + error.message());
                     return false;
                 }
                 std::filesystem::remove(source, copyError);
@@ -119,7 +120,7 @@ namespace NPCB::Appearance
             if (!std::filesystem::is_directory(folder, error)) { return; }
             std::vector<std::filesystem::path> found;
             for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-                if (entry.path().extension() == ".jslot" && Key(entry.path().stem().string())) { found.push_back(entry.path()); }
+                if (entry.path().extension() == ".jslot" && Key(PathText(entry.path().stem()))) { found.push_back(entry.path()); }
             }
             int moved = 0;
             for (const auto& path : found) { moved += ParkStagingPreset(path) ? 1 : 0; }
@@ -181,16 +182,16 @@ namespace NPCB::Appearance
             const auto size = std::filesystem::file_size(slot, error);
             if (error || size < 32 || size > 16 * 1024 * 1024) {
                 std::error_code cwdError;
-                Log(std::format("HasPreset '{}': preset {} unusable (size={}, error={}); cwd={}", key, slot.string(),
-                    error ? 0 : size, error.message(), std::filesystem::current_path(cwdError).string()));
+                Log(std::format("HasPreset '{}': preset {} unusable (size={}, error={}); cwd={}", key, PathText(slot),
+                    error ? 0 : size, error.message(), PathText(std::filesystem::current_path(cwdError))));
                 return false;
             }
             const auto tint = std::filesystem::path("Data/Textures/CharGen/Exported") / (canonical + ".dds");
             const auto tintSize = std::filesystem::file_size(tint, error);
             if (error || tintSize < 128 || tintSize > 64 * 1024 * 1024) {
                 std::error_code cwdError;
-                Log(std::format("HasPreset '{}': tint {} unusable (size={}, error={}); cwd={}", key, tint.string(),
-                    error ? 0 : tintSize, error.message(), std::filesystem::current_path(cwdError).string()));
+                Log(std::format("HasPreset '{}': tint {} unusable (size={}, error={}); cwd={}", key, PathText(tint),
+                    error ? 0 : tintSize, error.message(), PathText(std::filesystem::current_path(cwdError))));
                 return false;
             }
             return true;
@@ -260,7 +261,7 @@ namespace NPCB::Appearance
                     return false;
                 }
                 const auto tintSource = std::filesystem::path("Data") / *normalized;
-                Log("NPC tint capture source: " + tintSource.string());
+                Log("NPC tint capture source: " + PathText(tintSource));
                 const auto tintDestination = std::filesystem::path("Data/Textures/CharGen/Exported") / (key + ".dds");
                 std::filesystem::create_directories(tintDestination.parent_path());
                 if (!std::filesystem::copy_file(tintSource, tintDestination, std::filesystem::copy_options::none)) { return false; }

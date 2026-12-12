@@ -2,6 +2,7 @@
 #include <SKSE/SKSE.h>
 #include "Presets.h"
 #include "PresetsGame.h"
+#include "PathText.h"
 #include "AppearancePersistence.h"
 #include "Spells.h"
 #include "CasingGame.h"
@@ -82,7 +83,7 @@ namespace NPCB::Presets
             if (text.size() > 256 * 1024) { return std::nullopt; }
             auto preset = Parse(text);
             if (preset) {
-                preset->id = folder.filename().string();
+                preset->id = PathText(folder.filename());
                 // 0.7.57: the file holds the right spelling of both names (Papyrus may hand them back in another case).
                 Casing::Remember(preset->name);
                 Casing::Remember(preset->npcName);
@@ -97,7 +98,7 @@ namespace NPCB::Presets
             exists = false;
             if (fs::is_directory(Root(), error)) {
                 for (const auto& entry : fs::directory_iterator(Root(), error)) {
-                    if (entry.is_directory(error) && SameId(entry.path().filename().string(), id)) { exists = true; return entry.path(); }
+                    if (entry.is_directory(error) && SameId(PathText(entry.path().filename()), id)) { exists = true; return entry.path(); }
                 }
             }
             return Root() / id;
@@ -179,7 +180,7 @@ namespace NPCB::Presets
                 out << Serialize(p);
                 if (!out) { return "The preset file could not be written. Nothing saved."; }
             }
-            Log(std::format("Saved '{}' from slot {} into {} ({} spells, face {}).", name, slot + 1, folder.string(), p.spells.size(), p.face));
+            Log(std::format("Saved '{}' from slot {} into {} ({} spells, face {}).", name, slot + 1, PathText(folder), p.spells.size(), p.face));
             return std::format("{} saved as preset \"{}\"{}.", p.npcName, name, exists ? " (replaced the old one)" : "");
         }
 
@@ -263,7 +264,7 @@ namespace NPCB::Presets
             std::error_code error;
             if (fs::is_directory(Root(), error)) {
                 for (const auto& entry : fs::directory_iterator(Root(), error)) {
-                    const auto name = entry.path().filename().string();
+                    const auto name = PathText(entry.path().filename());
                     if (!entry.is_directory(error) || name.empty() || name[0] == '.') { continue; }
                     if (auto p = ReadFolder(entry.path())) { presets.push_back(std::move(*p)); }
                 }
@@ -283,16 +284,16 @@ namespace NPCB::Presets
         std::error_code error;
         const auto bin = Root() / ".deleted";
         fs::create_directories(bin, error);
-        auto target = bin / (folder.filename().string() + " " + NowImpl().substr(0, 10));
+        auto target = bin / folder.filename().concat(" " + NowImpl().substr(0, 10));
         for (int n = 2; fs::exists(target, error) && n < 1000; ++n) {
-            target = bin / (folder.filename().string() + " " + NowImpl().substr(0, 10) + " (" + std::to_string(n) + ")");
+            target = bin / folder.filename().concat(" " + NowImpl().substr(0, 10) + " (" + std::to_string(n) + ")");
         }
         fs::rename(folder, target, error);
         if (error) {
-            Log("Delete failed: " + folder.string() + " -> " + target.string() + ": " + error.message());
+            Log("Delete failed: " + PathText(folder) + " -> " + PathText(target) + ": " + error.message());
             return "The preset could not be removed (NPCBMenu.log says why). Nothing removed.";
         }
-        Log("Deleted preset folder moved to " + target.string());
+        Log("Deleted preset folder moved to " + PathText(target));
         return "Preset \"" + (preset ? preset->name : id) + "\" deleted (kept in SKSE/Plugins/NPCB/Presets/.deleted in case you want it back).";
     }
 
@@ -322,14 +323,14 @@ namespace NPCB::Presets
         const auto newId = IdFor(name);
         bool taken = false;
         auto target = FolderFor(newId, taken);
-        if (taken && !SameId(target.filename().string(), folder.filename().string())) {
+        if (taken && !SameId(PathText(target.filename()), PathText(folder.filename()))) {
             return "A preset named like \"" + name + "\" already exists. Nothing renamed.";
         }
         std::error_code error;
         if (!taken) {
             fs::rename(folder, target, error);
             if (error) {
-                Log("Rename failed: " + folder.string() + " -> " + target.string() + ": " + error.message());
+                Log("Rename failed: " + PathText(folder) + " -> " + PathText(target) + ": " + error.message());
                 return "The preset could not be renamed (NPCBMenu.log says why). Nothing renamed.";
             }
         } else {
@@ -341,7 +342,7 @@ namespace NPCB::Presets
             out << Serialize(*preset);
             if (!out) { return "The preset file could not be written (folder already renamed; NPCBMenu.log says where)."; }
         }
-        Log("Renamed preset '" + oldName + "' to '" + name + "' (" + target.string() + ").");
+        Log("Renamed preset '" + oldName + "' to '" + name + "' (" + PathText(target) + ").");
         return "Preset \"" + oldName + "\" renamed to \"" + name + "\".";
     }
 
@@ -365,7 +366,7 @@ namespace NPCB::Presets
             out << Serialize(p);
             if (!out) { return "The preset file could not be written. Nothing saved."; }
         }
-        Log(std::format("Captured '{}' as '{}' into {} ({} spells, source {}).", p.npcName, p.name, folder.string(), p.spells.size(), p.source));
+        Log(std::format("Captured '{}' as '{}' into {} ({} spells, source {}).", p.npcName, p.name, PathText(folder), p.spells.size(), p.source));
         return p.npcName + " captured as preset \"" + p.name + "\". Load it from an NPC page: Load NPC.";
     }
 

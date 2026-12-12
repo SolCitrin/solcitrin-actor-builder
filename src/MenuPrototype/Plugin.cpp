@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <string>
 
@@ -113,6 +114,21 @@ namespace
         return GetProcAddress(module, name);
     }
 
+#ifndef NPCB_MENU_TESTING
+    // 1.0.2: an error in one start-up step is written to the log and the next step still runs. Nothing above this
+    // catches it, so until 1.0.1 it ended the game before the main menu.
+    void Step(const char* name, void (*run)())
+    {
+        try {
+            run();
+        } catch (const std::exception& error) {
+            Log((std::string("Start-up step \"") + name + "\" stopped with an error; the rest goes on: " + error.what()).c_str());
+        } catch (...) {
+            Log((std::string("Start-up step \"") + name + "\" stopped with an unknown error; the rest goes on.").c_str());
+        }
+    }
+#endif
+
     void OnMessage(SKSEMessagingInterface::Message* message)
     {
         if (!message) {
@@ -140,14 +156,14 @@ namespace
             NPCB::Prisma::InstallInputHook();
         }
         else if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
-            NPCB::Prisma::Initialize();
-            NPCB::Appearance::DataLoaded();
-            NPCB::Spells::DataLoaded();
-            NPCB::Behaviour::DataLoaded();
-            NPCB::CopyNpc::DataLoaded(); // 0.7.43 crosshair memory
-            NPCB::BugReport::DataLoaded(); // 0.7.56 Settings.json + newest crash check
-            NPCB::Casing::DataLoaded(); // 0.7.57 race names as the records spell them
-            NPCB::RequiemPerks::DataLoaded(); // 0.7.60 Requiem Auto NPC Patcher's rules for Actors
+            Step("menu page", &NPCB::Prisma::Initialize);
+            Step("looks", &NPCB::Appearance::DataLoaded);
+            Step("spells", &NPCB::Spells::DataLoaded);
+            Step("behaviour", &NPCB::Behaviour::DataLoaded);
+            Step("copy NPC", &NPCB::CopyNpc::DataLoaded); // 0.7.43 crosshair memory
+            Step("bug report", &NPCB::BugReport::DataLoaded); // 0.7.56 Settings.json + newest crash check
+            Step("race names", &NPCB::Casing::DataLoaded); // 0.7.57 race names as the records spell them
+            Step("Requiem perks", &NPCB::RequiemPerks::DataLoaded); // 0.7.60 Requiem Auto NPC Patcher's rules for Actors
             NPCB::Prisma::OpenInputGate(); // 1.0.1 (rule R2): LAST, the input hook acts only from here on
         }
 #endif
@@ -180,7 +196,7 @@ namespace
     {
         SKSEPluginVersionData version{};
         version.dataVersion = SKSEPluginVersionData::kVersion;
-        version.pluginVersion = 0x01000010; // 1.0.1 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
+        version.pluginVersion = 0x01000020; // 1.0.2 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
         for (std::size_t i = 0; i < sizeof(pluginName); ++i) {
             version.name[i] = pluginName[i];
         }

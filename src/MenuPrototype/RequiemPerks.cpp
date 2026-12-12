@@ -2,6 +2,7 @@
 #include <SKSE/SKSE.h>
 #include "RequiemPerks.h"
 #include "RequiemRules.h"
+#include "PathText.h"
 #include "PrismaProtocol.h"
 #include "Settings.h"
 #include "RaceTable.h"
@@ -325,12 +326,12 @@ namespace NPCB::RequiemPerks
         std::vector<fs::path> found;
         std::error_code error;
         for (fs::directory_iterator it("Data", error), end; !error && it != end; it.increment(error)) {
-            const auto name = R::Lower(it->path().filename().string());
+            const auto name = R::Lower(PathText(it->path().filename()));
             if (it->is_regular_file(error) && name.ends_with("_distr.ini") && name.find("requiemautopatcher") != std::string::npos) {
                 found.push_back(it->path());
             }
         }
-        std::sort(found.begin(), found.end(), [](const fs::path& a, const fs::path& b) { return R::Lower(a.filename().string()) < R::Lower(b.filename().string()); });
+        std::sort(found.begin(), found.end(), [](const fs::path& a, const fs::path& b) { return R::Lower(PathText(a.filename())) < R::Lower(PathText(b.filename())); });
         int unsupported = 0, perkRules = 0, spellRules = 0, keywordRules = 0, missing = 0;
         for (const auto& path : found) {
             std::ifstream in(path, std::ios::binary);
@@ -338,7 +339,7 @@ namespace NPCB::RequiemPerks
             text << in.rdbuf();
             auto parsed = R::Parse(text.str());
             unsupported += parsed.unsupported;
-            files.push_back(path.filename().string());
+            files.push_back(PathText(path.filename()));
             for (auto& rule : parsed.rules) { rules.push_back(std::move(rule)); }
         }
         for (const auto& rule : rules) {
