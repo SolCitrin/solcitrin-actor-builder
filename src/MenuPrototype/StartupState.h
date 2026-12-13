@@ -123,6 +123,10 @@ namespace NPCB::Startup
     // AnnounceStart: the first on-screen message ("initializing"); the result message follows the controller's answer.
     // BeginSetup: AnnounceStart, then the queued set-up runs now (the game must be running, no request in flight).
     bool PageFrame();
+    // 1.1.0 (review finding 2): PageDrawn stamps every drawn frame of Actor Builder's SKSE page and returns true after a
+    // gap of more than a second; PageOnScreen: drawn within the last second (any thread).
+    bool PageDrawn();
+    bool PageOnScreen();
     bool RequestCloseForSetup(bool logDecision);
     void AnnounceStart(const char* from);
     void BeginSetup(const char* from);

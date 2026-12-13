@@ -173,6 +173,11 @@ int main()
             check(Actions::SplitRace("Breton", splitRace, splitKeep, splitFace) && splitRace == "Breton" && !splitKeep && !splitFace);
             check(!Actions::SplitRace("Nord+noface", splitRace, splitKeep, splitFace) && !Actions::SplitRace("KhajiitVampire+noface", splitRace, splitKeep, splitFace));
             check(!Actions::SplitRace("NordVampire+noface+keep", splitRace, splitKeep, splitFace) && !Actions::SplitRace("+noface", splitRace, splitKeep, splitFace));
+            // 1.0.1-test7: the race window's child races ("NordChild"); never with +keep or +noface; not a normal race key.
+            check(Actions::SplitRace("NordChild", splitRace, splitKeep, splitFace) && splitRace == "NordChild" && !splitKeep && !splitFace);
+            check(Actions::SplitRace("BretonChild", splitRace, splitKeep, splitFace) && RaceTable::ChildPeople("BretonChild") == "Breton");
+            check(!Actions::SplitRace("NordChild+keep", splitRace, splitKeep, splitFace) && !Actions::SplitRace("NordChild+noface", splitRace, splitKeep, splitFace));
+            check(!Actions::SplitRace("OrcChild", splitRace, splitKeep, splitFace) && !Actions::SplitRace("Child", splitRace, splitKeep, splitFace) && !RaceTable::ValidKey("NordChild"));
             check(!Actions::SplitRace("NordVampire+noface+noface", splitRace, splitKeep, splitFace));
         }
         check(Parse("1|4|race|0|OrcVampire+keep+noface").has_value());
@@ -188,6 +193,9 @@ int main()
         // 0.7.101: the NPC page switch, "vampireface" with "0" / "1" for one slot.
         check(Parse("1|4|vampireface|5|1").has_value() && Parse("1|4|vampireface|5|0").has_value());
         check(!Parse("1|4|vampireface|5|") && !Parse("1|4|vampireface|-1|1") && !Parse("1|4|vampireface|20|1"));
+        // 1.0.1-test7: the Follower page's "Child can fight" switch, "childfight" with "0" / "1" for one slot.
+        check(Parse("1|4|childfight|5|1").has_value() && Parse("1|4|childfight|5|0").has_value());
+        check(!Parse("1|4|childfight|5|") && !Parse("1|4|childfight|-1|1") && !Parse("1|4|childfight|20|1"));
         for (const auto* key : {"Breton", "DarkElf", "HighElf", "Imperial", "Nord", "Orc", "Redguard", "WoodElf",
                  "Argonian", "Khajiit"}) {
             check(Actions::ValidRace(key));
@@ -222,15 +230,15 @@ int main()
         const auto originalRequest = Actions::TakeOnClose();
         check(originalRequest && originalRequest->newName == "Original");
         std::size_t female = 0;
-        int groups[3] = {};
+        int groups[4] = {};
         for (const auto& entry : Voices::catalog) {
             check(Voices::Find(entry.key) == &entry);
             female += entry.female ? 1 : 0;
-            check(entry.group >= 0 && entry.group <= 2);
+            check(entry.group >= 0 && entry.group <= 3);
             ++groups[entry.group];
         }
-        check(female == 19 && Voices::catalog.size() - female == 28);
-        check(groups[0] == 17 && groups[2] == 2);
+        check(female == 20 && Voices::catalog.size() - female == 29);
+        check(groups[0] == 17 && groups[2] == 2 && groups[3] == 2); // 1.1.0-test19: 3 = child voices
         // 0.7.12 social: "F<0|1>M<0|1>R<-4..4>", action 6.
         check(Parse("1|4|social|5|F1M0R1").has_value());
         check(Parse("1|4|social|5|F0M1R-4").has_value());
@@ -872,7 +880,7 @@ int main()
                 check(V::ParseLine("dialoguege__0006f44a_1.fuz", id, n) && id == 0x06F44A && n == 1);
                 check(!V::ParseLine("short_1.fuz", id, n) && !V::ParseLine("x_0006f44g_1.fuz", id, n) && !V::ParseLine("x__0006f44a_0.fuz", id, n) && !V::ParseLine("noextension", id, n));
                 check(Parse("1|4|voiceinfo|3|").has_value() && Parse("1|4|voiceplay|3|MaleNord").has_value() && Parse("1|4|voiceplay|3|@Skyrim.esm|013ADD").has_value());
-                check(!Parse("1|4|voiceplay|3|") && !Parse("1|4|voiceinfo|-1|") && Parse("1|4|voicestop|-1|").has_value() && !Parse("1|4|voicestop|2|") && !Parse("1|4|voiceinfo|3|x"));
+                check(!Parse("1|4|voiceplay|3|") && !Parse("1|4|voiceinfo|-1|") && Parse("1|4|voicestop|-1|").has_value() && !Parse("1|4|voicestop|2|") && Parse("1|4|voicestate|-1|").has_value() && !Parse("1|4|voicestate|2|") && !Parse("1|4|voicestate|-1|x") && !Parse("1|4|voiceinfo|3|x"));
             }
             // 0.7.68 load-order records: keys, catalog validity, settings and option switches.
             {
@@ -1100,6 +1108,63 @@ int main()
                 s2.back() = ""; check(R::Parse(s2).valid && !R::Parse(s2).legacy && !R::Parse(s2).legacyMissing);
                 check(!R::Parse(real).legacy && R::Parse(real).valid);
                 s2.push_back("x"); check(!R::Parse(s2).valid); // 44 fields: unknown shape
+                // 1.1.0-test16: the 28 race starters (20 adult, 8 child), any letter case; nothing else is one.
+                {
+                    int adults = 0, children = 0;
+                    for (const char* race : {"Argonian", "Khajiit", "Breton", "DarkElf", "HighElf", "Imperial", "Nord", "Orc", "Redguard", "WoodElf"}) {
+                        for (const char* sex : {"Male", "Female", "male", "FEMALE"}) {
+                            const auto starterKey = std::string("NPCB_Start_") + race + sex;
+                            const std::string canonical = std::string("NPCB_Start_") + race + (R::SameText(sex, "male") ? "Male" : "Female");
+                            check(R::Starter(starterKey) == canonical && R::AdultStarter(starterKey) == canonical && R::ChildStarter(starterKey).empty());
+                            check(R::LookFits(false, starterKey) && !R::LookFits(true, starterKey)); // an adult's head never on a child
+                            ++adults;
+                        }
+                    }
+                    for (const char* race : {"Nord", "Imperial", "Redguard", "Breton"}) {
+                        for (const char* sex : {"Male", "Female", "male", "FEMALE"}) {
+                            const auto starterKey = std::string("npcb_start_") + race + "child" + sex;
+                            const std::string canonical = std::string("NPCB_Start_") + race + "Child" + (R::SameText(sex, "male") ? "Male" : "Female");
+                            check(R::Starter(starterKey) == canonical && R::ChildStarter(starterKey) == canonical && R::AdultStarter(starterKey).empty());
+                            check(R::LookFits(true, starterKey) && !R::LookFits(false, starterKey)); // a child's head never on an adult
+                            ++children;
+                        }
+                    }
+                    check(adults == 40 && children == 16);
+                    for (const char* starterKey : {"", "NPCB_Start_", "NPCB_Start_Nord", "NPCB_Start_NordChild", "NPCB_Start_OrcChildMale", "NPCB_Start_NordVampireMale",
+                             "NPCB_Start_NordChildMale2", "xNPCB_Start_NordMale", "NPCB_Legacy_01", "NPCB_A43b3732108703c48b4ce098d74fb37ef"}) {
+                        check(R::Starter(starterKey).empty() && R::ChildStarter(starterKey).empty());
+                        check(!R::LookFits(true, starterKey) && R::LookFits(false, starterKey)); // own, legacy and unknown looks belong to adults only
+                    }
+                    // The load-time decision: a look that does not fit the kind of race is never sent, whatever else says yes.
+                    R::Inputs c; c.ready = true; c.hasAssignment = true; c.loaded3D = true; c.raceMatches = true; c.presetExists = true; c.force = true; c.hasFace = true;
+                    check(R::Decide(c) == R::Outcome::Apply);
+                    c.lookFits = false; check(R::Decide(c) == R::Outcome::RaceDiffers);
+                    c.hasFace = false; check(R::Decide(c) == R::Outcome::RaceDiffers);
+                    c.force = false; check(R::Decide(c) == R::Outcome::RaceDiffers);
+                    // The controller's answer for a child slot: the child starter and Actor Builder's child race, whose load
+                    // index may be regular (0x80+ = negative in Papyrus) or light (FE...: negative too).
+                    auto kids = real;
+                    kids[2 + 4] = "npcb_start_nordchildmale"; kids[22 + 4] = std::to_string(static_cast<std::int32_t>(0x9A001510u));
+                    kids[2 + 5] = "NPCB_Start_BretonChildFemale"; kids[22 + 5] = std::to_string(static_cast<std::int32_t>(0xFE123513u));
+                    const auto withKids = R::Parse(kids);
+                    check(withKids.valid && withKids.Has(4) && withKids.races[4] == 0x9A001510u && R::LookFits(true, withKids.presets[4]));
+                    check(withKids.Has(5) && withKids.races[5] == 0xFE123513u && R::LookFits(true, withKids.presets[5]));
+                    check(withKids.presets[17] == saved.presets[17] && withKids.races[17] == saved.races[17]); // adults unchanged
+                    // THE RULE (user 2026-12-11): a face worn while the Actor is a child never becomes its own stored look.
+                    const auto look = [](std::initializer_list<const char*> ids) {
+                        std::string text = "{\"headParts\": [";
+                        for (const char* id : ids) { text += std::string(text.back() == '[' ? "" : ", ") + "{\"formId\": 1, \"formIdentifier\": \"" + id + "\", \"type\": 0}"; }
+                        return text + "], \"tintInfo\": null}";
+                    };
+                    const auto adult = look({"Skyrim.esm|05140E", "Skyrim.esm|05162F", "Skyrim.esm|051631", "Skyrim.esm|0E7AEE"});
+                    check(!R::HoldsChildHead(adult) && R::MayKeepLook(false, adult));
+                    check(!R::MayKeepLook(true, adult));                                   // on a child race: never, even an adult's head
+                    for (const char* part : {"Skyrim.esm|051401", "skyrim.esm|0511CA", "Skyrim.esm|0511cb", "Skyrim.esm|51401"}) {
+                        const auto mixed = look({"Skyrim.esm|05162F", part, "Skyrim.esm|0E7AEE"});
+                        check(R::HoldsChildHead(mixed) && !R::MayKeepLook(false, mixed) && !R::MayKeepLook(true, mixed)); // one child part is enough
+                    }
+                    check(!R::HoldsChildHead(look({"Other.esp|051401"})) && !R::HoldsChildHead("") && !R::HoldsChildHead("{\"headParts\": []}")); // another mod's record
+                }
                 // Legacy keys: NPCB_Legacy_01 .. 20, any letter case (Papyrus may hand back another spelling).
                 check(R::LegacyKey(0) == "NPCB_Legacy_01" && R::LegacyKey(9) == "NPCB_Legacy_10" && R::LegacyKey(19) == "NPCB_Legacy_20" && R::LegacyKey(20).empty());
                 check(R::LegacySlot("NPCB_Legacy_07") == 6 && R::LegacySlot("npcb_legacy_20") == 19 && R::LegacySlot("NPCB_Legacy_21") == -1 &&
@@ -1109,6 +1174,9 @@ int main()
                 w.force = true; w.legacyLook = true; w.hasFace = true; w.showsPluginFace = true;
                 check(R::Decide(w) == R::Outcome::Apply);
                 w.showsPluginFace = false; check(R::Decide(w) == R::Outcome::OtherLook && R::Settles(R::Outcome::OtherLook));
+                // 1.0.1-test10 (item 116): a face without a tint texture (black) is no other tool's look: put back.
+                w.tintMissing = true; check(R::Decide(w) == R::Outcome::Apply);
+                w.force = false; check(R::Decide(w) == R::Outcome::FacePresent); w.force = true; w.tintMissing = false;
                 w.hasFace = false; check(R::Decide(w) == R::Outcome::Apply);                   // no face: put back
                 w.hasFace = true; w.force = false; check(R::Decide(w) == R::Outcome::FacePresent); // later cell loads, as before
                 w.force = true; w.keptByOther = true; check(R::Decide(w) == R::Outcome::KeptByOther); // the 0.7.81 mark still first
@@ -1566,6 +1634,15 @@ int main()
             R::Facts waiting; waiting.waiting = true;
             check(R::TookEffect(C::Wait, waiting) && !R::TookEffect(C::Wait, none) && R::TookEffect(C::Follow, none) && !R::TookEffect(C::Follow, waiting));
             check(R::TookEffect(C::Dismiss, none) && !R::TookEffect(C::Dismiss, joined));
+            { // 1.1.0 (review finding 6): the honest dismiss message, decided by who led BEFORE the dismissal
+                R::Facts nffLeft; nffLeft.nffSeat = true;
+                R::Facts saLeft; saLeft.saClaims = true;
+                check(R::StillListedBy(R::Leader::NFF, nffLeft) && !R::StillListedBy(R::Leader::NFF, none));
+                check(R::StillListedBy(R::Leader::SeverActions, saLeft) && !R::StillListedBy(R::Leader::SeverActions, none));
+                // Tracking mode: SeverActions' mark stays set, but it never led, so no false warning.
+                check(!R::StillListedBy(R::Leader::SFF, saLeft) && !R::StillListedBy(R::Leader::Nobody, saLeft) && !R::StillListedBy(R::Leader::Vanilla, nffLeft));
+                check(R::StillListedMessage(R::Leader::NFF, "Anna").find("Nether's Follower Framework still lists them") != std::string::npos);
+            }
             check(R::CapMessage("Lydia") == "Lydia can't join: you already have as many followers as you can lead.");
             check(R::NoResponseMessage("Lydia").rfind("Lydia didn't respond", 0) == 0);
             check(std::string(R::Name(C::Dismiss)) == "dismiss" && std::string(R::Name(R::Leader::SFF)) == "Simple Follower Framework");
@@ -1576,7 +1653,7 @@ int main()
             check(Actions::ParseGroup("F:dismiss:0,4", fcode, fslots, fcmd) && fcode == 12 && fcmd == "dismiss" && fslots.size() == 2 && fslots[1] == 4);
             check(!Actions::ParseGroup("F:trade:0", fcode, fslots, fcmd) && !Actions::ParseGroup("F:wait:", fcode, fslots, fcmd) && !Actions::ParseGroup("F:0,1", fcode, fslots, fcmd));
             check(!Actions::ParseGroup("F:wait:0", fcode, fslots)); // the short form never hands out code 12 without its command
-            // 0.7.89: the real vanilla test setup state from the 0.7.88 test log (20:51:08): SFF's plugin is light, so the
+            // 0.7.89: the real the vanilla test setup state from the 0.7.88 test log (20:51:08): SFF's plugin is light, so the
             // plugin check alone missed it; its extra seats in the follower quest (4 filled) and its functions still show it.
             check(R::SffPresent(false, true, false) && R::SffPresent(false, false, true) && R::SffPresent(true, false, false) && !R::SffPresent(false, false, false));
             R::Facts vtl; vtl.sffInstalled = R::SffPresent(false, true, true); vtl.vanillaSeatTaken = true; // 4 SFF followers, one in alias 0
@@ -1697,7 +1774,7 @@ int main()
             // Adopted only when both answers 4 s apart name a wrong state ("" = in order, e.g. a Recall finished meanwhile).
             check(R::AdoptStray("Backstage", "Backstage") && R::AdoptStray("Retired", "Retired") && R::AdoptStray("Backstage", "Retired"));
             check(!R::AdoptStray("Backstage", "") && !R::AdoptStray("", "Backstage") && !R::AdoptStray("Deployed", "Deployed") && !R::AdoptStray("", ""));
-            // 0.7.109 (a test save): the same state on the 4 s recheck adopts, whatever case Papyrus returns it in.
+            // 0.7.109 (vanilla test Save84): the same state on the 4 s recheck adopts, whatever case Papyrus returns it in.
             check(R::AdoptStray("backstage", "backstage") && R::AdoptStray("Backstage", "backstage") && R::AdoptStray("BACKSTAGE", "Backstage"));
             check(R::AdoptStray("retired", "Retired") && R::AdoptStray("backstage", "retired"));
             check(!R::AdoptStray("backstage", "deployed") && !R::AdoptStray("backstage", "") && !R::AdoptStray("backstag", "backstage"));

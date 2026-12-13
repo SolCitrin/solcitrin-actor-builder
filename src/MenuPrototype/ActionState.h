@@ -94,7 +94,7 @@ namespace NPCB::Actions
         return visible;
     }
     // 0.7.95: the 20 keys of the shared race table (each race and its vampire race, e.g. "NordVampire"); exact spelling.
-    inline bool ValidRace(const std::string& key) { return RaceTable::ValidKey(key); }
+    inline bool ValidRace(const std::string& key) { return RaceTable::ValidKey(key) || RaceTable::ValidChildKey(key); } // 1.0.1-test7: + "NordChild" etc.
     // 0.7.101: "<race>[+keep][+noface]" -> the race key and the two flags. "+noface" (Remove the vampire face) only with a
     // human, elf or orc vampire race.
     inline bool SplitRace(const std::string& text, std::string& race, bool& keep, bool& noFace)
@@ -104,7 +104,7 @@ namespace NPCB::Actions
         keep = noFace = false;
         if (race.size() > faceTag.size() && race.ends_with(faceTag)) { noFace = true; race.resize(race.size() - faceTag.size()); }
         if (race.size() > keepTag.size() && race.ends_with(keepTag)) { keep = true; race.resize(race.size() - keepTag.size()); }
-        return ValidRace(race) && (!noFace || RaceTable::FaceOptionalKey(race));
+        return ValidRace(race) && (!noFace || RaceTable::FaceOptionalKey(race)) && !(keep && RaceTable::ValidChildKey(race));
     }
     // 0.7.12 social text: "F<0|1>M<0|1>R<-4..4>" = follower eligible, marriage
     // eligible, relationship rank with the player. Exact form only.

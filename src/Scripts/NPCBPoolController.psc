@@ -65,6 +65,10 @@ Int[] PersonalityChoice
 Bool BehaviourDefaultsMigrated
 ; 0.3.33: the once-per-save check of leftover essential base flags on NPCs already set to Mortal/Protected ran.
 Bool LeftoverEssentialChecked
+; 0.3.67 (item 75): the once-per-save removal of the old default-outfit clothes ran (ClearDefaultOutfits).
+Bool DefaultOutfitCleared
+; 1.0.1-test7 (child Actors, route C): the race each slot had before it became one of Actor Builder's child races.
+Race[] ChildFromRace
 ; 0.3.55 (menu 0.7.92, S2 step 3, docs/PLAN-S2-OWN-STARTING-DATA.md): 0 = this save was set up before the Actors had
 ; their own starting faces (or not set up yet), 2 = S2 (set up with the new faces, or migrated). LegacyStartingData: the
 ; save started before S2 and its old faces were adopted as Actor Builder looks (NPCB_Legacy_NN), so the DLL keeps the old
@@ -190,6 +194,28 @@ String Function GetMenuSlotState(Int index)
         Return "Invalid state"
     EndIf
     Return StateLabel(index)
+EndFunction
+
+; 0.3.71 (menu 1.1.0, review finding 4): closing the menu first hands over behaviour edits (RecordMenuSlotBehaviour) and
+; then the confirmed action, which used to be refused as "busy" by that very record. Every action entry of
+; NPCBMenuBridge waits here first, while Busy ONLY and at most 10 s; the action then does all its own checks as before.
+; Two free looks in a row: several records may be waiting for each other.
+Function WaitWhileBusy()
+    If !Busy
+        Return
+    EndIf
+    Int waited = 0
+    Int free = 0
+    While waited < 100 && free < 2
+        Utility.Wait(0.1)
+        waited += 1
+        If Busy
+            free = 0
+        Else
+            free += 1
+        EndIf
+    EndWhile
+    Debug.Trace("[NPCBuilder] An action waited " + waited + " x 0.1 s for the change before it; still busy=" + Busy)
 EndFunction
 
 ; Menu adapter only: reuse existing operations, then report verified outcomes.
@@ -432,6 +458,31 @@ String Function StarterPreset(Race target, Actor npc)
     Return "NPCB_Start_" + raceName + sex
 EndFunction
 
+; 0.3.72 (1.1.0-test16): the starter of one of Actor Builder's child races (vanilla child face, mouth, eyes and that race's
+; default child hair; "" for any other race). Shipped with the mod like the adult ones; read-only.
+String Function ChildStarterPreset(Race target, Actor npc)
+    If npc == None || target == None
+        Return ""
+    EndIf
+    String people = ""
+    If target == ScabChildRace("Nord")
+        people = "Nord"
+    ElseIf target == ScabChildRace("Imperial")
+        people = "Imperial"
+    ElseIf target == ScabChildRace("Redguard")
+        people = "Redguard"
+    ElseIf target == ScabChildRace("Breton")
+        people = "Breton"
+    EndIf
+    If people == ""
+        Return ""
+    EndIf
+    If npc.GetActorBase().GetSex() == 1
+        Return "NPCB_Start_" + people + "ChildFemale"
+    EndIf
+    Return "NPCB_Start_" + people + "ChildMale"
+EndFunction
+
 ; 0.3.58 (menu 0.7.95): how the answers name a race: " Dark Elf", " Dark Elf vampire". It STARTS WITH A SPACE on
 ; purpose: Papyrus strings share the game's case-insensitive string table, so a bare "Imperial" can come back as
 ; "IMPERIAL" (knowledge base); " Imperial" is a string of its own and keeps its spelling. Callers write
@@ -480,6 +531,14 @@ String Function RaceLabel(Race candidate)
         Return " Wood Elf"
     ElseIf candidate == ResolveMenuRace("WoodElfVampire")
         Return " Wood Elf vampire"
+    ElseIf candidate == ScabChildRace("Nord") ; 0.3.73 (item 134): the child races' records are named just "Nord"
+        Return " Nord Child"
+    ElseIf candidate == ScabChildRace("Imperial")
+        Return " Imperial Child"
+    ElseIf candidate == ScabChildRace("Redguard")
+        Return " Redguard Child"
+    ElseIf candidate == ScabChildRace("Breton")
+        Return " Breton Child"
     EndIf
     Return " " + candidate.GetName()
 EndFunction
@@ -496,7 +555,7 @@ String Function GetMenuSlotRace(Int index)
     If current == None
         Return "Unavailable"
     EndIf
-    If IsHumanVampireRace(current) || current == ResolveMenuRace("ArgonianVampire") || current == ResolveMenuRace("KhajiitVampire")
+    If IsHumanVampireRace(current) || current == ResolveMenuRace("ArgonianVampire") || current == ResolveMenuRace("KhajiitVampire") || IsScabChildRace(current)
         Return StringUtil.Substring(RaceLabel(current), 1) ; 0.3.58: "Nord vampire"
     EndIf
     Return current.GetName()
@@ -507,6 +566,22 @@ EndFunction
 String Function ChangeMenuSlotRace(Int index, String raceKey, Bool keepFace = False)
     If index < 0 || index >= 20 || Slots.Length != 20
         Return "Invalid NPC slot. No race changed."
+    EndIf
+    ; 1.0.1-test7 (race window sections, user 2026-12-09): "NordChild" etc. = Actor Builder's child races (the child path).
+    Int childLen = StringUtil.GetLength(raceKey)
+    If childLen > 5 && StringUtil.Substring(raceKey, childLen - 5) == "Child"
+        Return ChangeMenuSlotChildRace(index, StringUtil.Substring(raceKey, 0, childLen - 5))
+    EndIf
+    ; A child Actor picking an adult race: give back the race it had before it became a child, then change on from there.
+    String leftChild = ""
+    If Slots.Length == 20 && Slots[index] != None && IsScabChildRace(Slots[index].GetRace())
+        leftChild = ChangeMenuSlotChildRace(index, "")
+        If StringUtil.Find(leftChild, "no longer a child") < 0
+            Return leftChild
+        EndIf
+        If Slots[index].GetRace() == ResolveMenuRace(raceKey)
+            Return leftChild
+        EndIf
     EndIf
     Race desired = ResolveMenuRace(raceKey)
     If desired == None
@@ -744,6 +819,11 @@ String Function ChangeMenuSlotVoice(Int index, String voiceKey)
     If desired == None
         Return "That voice is not available for this NPC. No voice changed."
     EndIf
+    ; 0.3.73 (item 130): the rules for the two child voices live in the DLL (ChildVoices.h).
+    String refusal = NPCBAppearance.ChildVoiceRefusal(npc, desired)
+    If refusal != ""
+        Return refusal + " No voice changed."
+    EndIf
     VoiceType original = NPCBAppearance.OriginalVoice(npc)
     ActorBase base = npc.GetActorBase()
     base.SetVoiceType(desired)
@@ -756,7 +836,58 @@ String Function ChangeMenuSlotVoice(Int index, String voiceKey)
         AssignedVoices[index] = desired
     EndIf
     Debug.Trace("[NPCBuilder Voice] slot=" + index + "; voice=" + NPCBAppearance.VoiceName(desired) + "; original=" + (desired == original))
-    Return "Voice set to " + NPCBAppearance.VoiceName(desired) + ". It is used from the next line spoken."
+    MarkChildVoice(index)
+    String report = "Voice set to " + NPCBAppearance.VoiceName(desired) + ". It is used from the next line spoken."
+    ; 0.3.73: a child voice counts as a child: no marriage, no Lover (NPCBMenuBridge.AfterMenu looks for this sentence).
+    If NPCBAppearance.IsChildVoice(desired) && EnsureSocialStorage()
+        String note = ChildMarriageOff(index)
+        If note != ""
+            report += " With a child voice:" + note + "."
+        EndIf
+    EndIf
+    Return report
+EndFunction
+
+; 0.3.73 (item 130): a child race OR a child voice: no marriage, no Lover, Ally at most.
+Bool Function CountsAsChild(Int index)
+    If index < 0 || index >= 20 || Slots.Length != 20 || Slots[index] == None
+        Return False
+    EndIf
+    Return IsScabChildRace(Slots[index].GetRace()) || NPCBAppearance.IsChildVoice(Slots[index].GetActorBase().GetVoiceType())
+EndFunction
+
+; 0.3.73 (item 130): in NPCB_ChildVoiceFaction while it has a child voice. Only SkyrimNet's prompt line reads it ("no
+; romance"), see external/npcb.backstage. Nothing in the game depends on it.
+Function MarkChildVoice(Int index)
+    Faction marks = Game.GetFormFromFile(0x1532, "NPCBuilder.esp") as Faction
+    If marks == None || index < 0 || index >= 20 || Slots.Length != 20 || Slots[index] == None
+        Return
+    EndIf
+    Bool has = NPCBAppearance.IsChildVoice(Slots[index].GetActorBase().GetVoiceType())
+    If has && !Slots[index].IsInFaction(marks)
+        Slots[index].AddToFaction(marks)
+    ElseIf !has && Slots[index].IsInFaction(marks)
+        Slots[index].RemoveFromFaction(marks)
+    EndIf
+EndFunction
+
+; 0.3.73: an adult that has a child voice where adults cannot have one (it just grew up) gets its own voice back.
+; Returns "" or a sentence for the report.
+String Function AdultVoiceLimit(Int index)
+    Actor npc = Slots[index]
+    ActorBase base = npc.GetActorBase()
+    String refusal = NPCBAppearance.ChildVoiceRefusal(npc, base.GetVoiceType())
+    VoiceType original = NPCBAppearance.OriginalVoice(npc)
+    If refusal == "" || original == None
+        Return ""
+    EndIf
+    base.SetVoiceType(original)
+    MarkChildVoice(index)
+    If EnsureVoiceStorage()
+        AssignedVoices[index] = None
+    EndIf
+    Debug.Trace("[NPCBuilder Voice] slot=" + index + "; child voice taken back, own voice " + NPCBAppearance.VoiceName(original) + ": " + refusal)
+    Return " " + refusal + " It has its own voice back (" + NPCBAppearance.VoiceName(original) + ")."
 EndFunction
 
 ; Called through the DLL after each save load (the DLL first resets all 20
@@ -765,20 +896,26 @@ String Function RestoreMenuSlotVoices()
     If AssignedVoices.Length != 20 || Slots.Length != 20
         Return "No NPCB voice assignments in this save."
     EndIf
+    String refused = ""
     Int applied = 0
     Int i = 0
     While i < 20
         VoiceType voice = AssignedVoices[i]
-        If voice != None && Slots[i] != None
+        ; 0.3.73 (item 130): a child voice this Actor cannot have (any more): the DLL already put its own voice back.
+        If voice != None && Slots[i] != None && NPCBAppearance.ChildVoiceRefusal(Slots[i], voice) != ""
+            refused += " Slot " + (i + 1) + " keeps its own voice: " + NPCBAppearance.ChildVoiceRefusal(Slots[i], voice)
+            AssignedVoices[i] = None
+        ElseIf voice != None && Slots[i] != None
             ActorBase base = Slots[i].GetActorBase()
             base.SetVoiceType(voice)
             If base.GetVoiceType() == voice
                 applied += 1
             EndIf
         EndIf
+        MarkChildVoice(i)
         i += 1
     EndWhile
-    Return "Reapplied " + applied + " assigned voice(s)."
+    Return "Reapplied " + applied + " assigned voice(s)." + refused
 EndFunction
 
 Bool Function EnsureClassStorage()
@@ -1052,7 +1189,7 @@ Function ApplySocialFactions(Int index)
         npc.RemoveFromFaction(follower)
         AddedFollowerFaction[index] = False
     EndIf
-    If deployed && MarriageEligible[index]
+    If deployed && MarriageEligible[index] && !CountsAsChild(index) ; 0.3.73: the last gate
         If npc.GetFactionRank(marriage) < 0
             npc.AddToFaction(marriage)
             AddedMarriageFaction[index] = True
@@ -1138,6 +1275,19 @@ String Function SetMenuSlotSocial(Int index, Bool follower, Bool marriage, Int r
     If MarriageEligible[index] && !marriage && WeddingRunning()
         Return "A wedding is being arranged. Marriage eligibility cannot be removed now."
     EndIf
+    ; 1.0.1-test7 (child Actors): never marriage-eligible, never Lover; Ally (3) is the highest rank.
+    String childNote = ""
+    ; 0.3.73 (item 130): the same with a child voice.
+    If CountsAsChild(index) && (marriage || rank > 3)
+        marriage = False
+        If rank > 3
+            rank = 3
+        EndIf
+        childNote = " Children cannot be Lovers or marriage-eligible: relationship set to Ally at most, marriage off."
+        If !IsScabChildRace(npc.GetRace())
+            childNote = " With a child voice there is no marriage and no Lover: relationship set to Ally at most, marriage off."
+        EndIf
+    EndIf
     If (follower || marriage) && rank < 1
         rank = 1
     EndIf
@@ -1173,7 +1323,7 @@ String Function SetMenuSlotSocial(Int index, Bool follower, Bool marriage, Int r
     ElseIf follower
         report += " Talk to them to recruit."
     EndIf
-    Return report
+    Return report + childNote
 EndFunction
 
 ; Menu roster summary "F1M0R2T0W0": follower/marriage eligible, relationship
@@ -1284,6 +1434,8 @@ String Function ResetMenuSlot(Int index)
     String original = OriginalPresets[index]
     Bool changed = AppearancePresets[index] != "" || npc.GetRace() != baseRace
     Bool hasOriginal = original != "" && NPCBAppearance.HasPreset(original)
+    ; 0.3.72 (1.1.0-test16): a child wears the child's head, which must never stay on the adult it becomes again.
+    Bool wasChild = IsScabChildRace(npc.GetRace())
     Busy = True
     AppearanceRestoring[index] = True
     ; 1. NPCB stops reapplying its assignment on load.
@@ -1309,22 +1461,32 @@ String Function ResetMenuSlot(Int index)
             EndWhile
         EndIf
         raceOk = npc.GetRace() == baseRace
+        If raceOk && ChildFromRace.Length == 20
+            ChildFromRace[index] = None ; 0.3.72: an adult again, nothing to go back to
+        EndIf
         If raceOk
             NPCBAppearance.RestoreSkinTone(npc, original)
         EndIf
         If raceOk && hasOriginal
-            faceOk = CharGen.LoadCharacter(npc, baseRace, original)
-            Utility.Wait(0.1)
-            If faceOk
-                faceOk = CharGen.LoadCharacter(npc, baseRace, original)
-            EndIf
-            Utility.Wait(0.1)
+            ; 0.3.72: through RaceLookKey, so the Actor's own face skin is back on its record before the head is built.
+            faceOk = LoadLookTwice(npc, baseRace, original)
             If faceOk
                 AppearancePresets[index] = original
                 AppearanceRaces[index] = baseRace
                 NPCBAppearance.MarkOwnLook(npc) ; 0.3.52
             EndIf
-        ElseIf raceOk
+        EndIf
+        If raceOk && wasChild && (!hasOriginal || !faceOk)
+            ; 0.3.72: no original face to load after a child: the Nord starter face (RaceMenu's ClearPreset would leave the
+            ; child's head on the adult body).
+            String plain = StarterPreset(baseRace, npc)
+            faceOk = plain != "" && NPCBAppearance.HasPreset(plain) && LoadLookTwice(npc, baseRace, plain)
+            If faceOk
+                AppearancePresets[index] = plain
+                AppearanceRaces[index] = baseRace
+                NPCBAppearance.MarkOwnLook(npc)
+            EndIf
+        ElseIf raceOk && !hasOriginal
             CharGen.ClearPreset(base)
             npc.QueueNiNodeUpdate()
             Utility.Wait(0.2)
@@ -1347,6 +1509,7 @@ String Function ResetMenuSlot(Int index)
         base.SetVoiceType(originalVoice)
         voiceOk = base.GetVoiceType() == originalVoice
     EndIf
+    MarkChildVoice(index) ; 0.3.73
     If EnsureVoiceStorage() && voiceOk
         AssignedVoices[index] = None
     EndIf
@@ -1567,6 +1730,10 @@ String Function LoadMenuSlotPreset(Int index, String presetId)
     If CharGen.IsExternalEnabled()
         Return "Presets require the tested non-external RaceMenu mode. Nothing loaded."
     EndIf
+    ; 1.0.1-test7 (child Actors): a preset carries an adult race, face and marriage choice; none of them go onto a child.
+    If IsScabChildRace(npc.GetRace())
+        Return npc.GetDisplayName() + " is a child Actor: presets cannot be loaded onto children (turn them back to their race first). Nothing loaded."
+    EndIf
     If !IsMenuRace(npc.GetRace()) || !NPCBAppearance.HasFace(npc) || !EnsureAppearanceStorage() || AppearanceRestoring[index]
         Return "The appearance of " + npc.GetDisplayName() + " cannot be changed right now. Nothing loaded."
     EndIf
@@ -1693,7 +1860,7 @@ String Function LoadMenuSlotPreset(Int index, String presetId)
         problems += " Behaviour: " + behaviour
     EndIf
     String social = SetMenuSlotSocial(index, f[13] == "1", f[14] == "1", f[15] as Int)
-    If StringUtil.Find(social, "Nothing changed") >= 0 || StringUtil.Find(social, "NOT") >= 0 || StringUtil.Find(social, "locked") >= 0
+    If StringUtil.Find(social, "Nothing changed") >= 0 || StringUtil.Find(social, "NOT") >= 0 || StringUtil.Find(social, "locked") >= 0 || StringUtil.Find(social, "set to Ally at most") >= 0
         problems += " Follower & relationship: " + social
     EndIf
     Debug.Trace("[NPCBuilder Presets] load slot=" + index + "; preset=" + presetId + "; face=" + sourceKey + "; race=" + raceOk + "; faceOk=" + faceOk + "; spells=" + added + "; problems=" + problems)
@@ -1709,8 +1876,10 @@ String Function LoadMenuSlotPreset(Int index, String presetId)
 EndFunction
 
 ; 0.3.34: every top-left game message of the controller is also kept in the menu's notification log.
+; 0.3.66 (1.0.1-test2): shown through the DLL like NPCBMenuBridge.Notify (names keep their spelling), so a test build's
+; AI hooks `quiet` (filming) can keep it off the screen. Was Debug.Notification(text).
 Function Note(String text)
-    Debug.Notification(text)
+    NPCBAppearance.ShowNotification(text)
     NPCBAppearance.LogNotification(text)
 EndFunction
 
@@ -1847,7 +2016,61 @@ String Function RestoreMenuSlotBehaviour()
         migrated = " Old plugin personality moved to the new defaults on " + MigrateBehaviourDefaults() + " NPC(s)."
         BehaviourDefaultsMigrated = True
     EndIf
-    Return "Behaviour: essential/protected aliases in place for " + good + " of 20 NPC(s)." + migrated + leftover
+    String outfits = ""
+    If !DefaultOutfitCleared
+        outfits = " Default outfit removed from " + ClearDefaultOutfits() + " NPC(s)."
+        DefaultOutfitCleared = True
+    EndIf
+    Return "Behaviour: essential/protected aliases in place for " + good + " of 20 NPC(s)." + migrated + leftover + outfits + ClearChildMarriage()
+EndFunction
+
+; 0.3.67 (1.0.1-test4, item 75): once per save. NPCBuilder.esp now gives the 20 base records an empty default outfit
+; (NPCB_EmptyOutfit 0x1500), so new games start naked. In a save made before that, each Actor still carries the old
+; default-outfit clothes of the outfit 1.0.0's records used (Skyrim.esm 0x01DC10), which the engine put on it and keeps
+; hidden from its inventory. The engine's SetOutfit removes the items of the outfit the base record holds at that moment
+; (Actor::SetDefaultOutfit -> RemoveOutfitItems(npc->defaultOutfit)), and the base now holds the empty one. So: SetOutfit
+; to the old outfit first (the base points at it again; items it already has stay), then to the empty one, which removes
+; every item tagged as that old outfit's. Items the player gave the Actor carry no outfit tag and stay. An Actor whose
+; base outfit something else changed (another mod's SetOutfit, kept in the save) is left alone.
+; Skyrim.esm 0x01DC10 is read only as the key to match the old outfit items, never given out.
+Int Function ClearDefaultOutfits()
+    Outfit empty = Game.GetFormFromFile(0x1500, "NPCBuilder.esp") as Outfit
+    Outfit old = Game.GetFormFromFile(0x01DC10, "Skyrim.esm") as Outfit
+    If empty == None || old == None
+        Return 0
+    EndIf
+    Int count = 0
+    Int i = 0
+    While i < 20
+        Actor npc = Slots[i]
+        If npc != None && npc.GetActorBase().GetOutfit(False) == empty
+            ; What it wears now (player-given armour included), put back on afterwards if the outfit swap took it off.
+            Form[] worn = New Form[32]
+            Int n = 0
+            Int bit = 0
+            While bit < 32
+                Form piece = npc.GetWornForm(Math.LeftShift(1, bit))
+                If piece != None && worn.Find(piece) < 0
+                    worn[n] = piece
+                    n += 1
+                EndIf
+                bit += 1
+            EndWhile
+            npc.SetOutfit(old, False)
+            npc.SetOutfit(empty, False)
+            Utility.Wait(0.25) ; the outfit swap finishes on the engine's side first (SeverActions: "SetOutfit is async")
+            Int k = 0
+            While k < n
+                If npc.GetItemCount(worn[k]) > 0 && !npc.IsEquipped(worn[k])
+                    npc.EquipItem(worn[k], False, True)
+                EndIf
+                k += 1
+            EndWhile
+            count += 1
+        EndIf
+        i += 1
+    EndWhile
+    Return count
 EndFunction
 
 ; Once per save: an NPC whose personality NPCB never set and that still has a value of the OLD plugin
@@ -1923,7 +2146,7 @@ String[] Function GetMenuRosterCore()
         core[i + 40] = GetMenuSlotBehaviour(i)
         i += 1
     EndWhile
-    core[60] = "0.3.64"
+    core[60] = "0.3.74" ; 0.3.74 test20: "is now an Imperial Child" spelled right; 0.3.73 test19 (menu 1.1.0): child voices (item 130: a child voice counts as a child for marriage and Lover; refused as NPCBAppearance.ChildVoiceRefusal says), races read "Nord Child"; 0.3.72 test16 (menu 1.1.0): a child Actor gets its race's child head, its own adult face comes back; 0.3.71 test15 (menu 1.1.0): actions wait for a running record, Prepare to uninstall checks; 0.3.70 test9: child Actors get and wear Child's Clothes (race change, Revive, every load; item 114); 0.3.69 test8: worn clothes back on after a child race change and Revive; child -> adult rebuilds the face (item 112); 0.3.68 child Actors (route C, test7); 0.3.68 slow Move to Player fix (followers stop the placement wait); 1.0.1: Deploy / Move to Player allowed in combat (item 103); 0.3.66 Note() through the DLL; 0.3.67 no default outfit (item 75)
     Return core
 EndFunction
 
@@ -2112,6 +2335,8 @@ String Function ReviveMenuSlot(Int index)
         Return npc.GetDisplayName() + " is alive. Nothing to revive."
     EndIf
     Busy = True
+    ; 0.3.69 (1.0.1-test8, user test7 C3): Resurrect takes the clothes off; note them and put them back on.
+    Form[] worn = WornNow(npc)
     npc.Resurrect()
     Int attempts = 0
     While npc.IsDead() && attempts < 50
@@ -2122,6 +2347,8 @@ String Function ReviveMenuSlot(Int index)
         Busy = False
         Return "Skyrim did not revive " + npc.GetDisplayName() + "."
     EndIf
+    WearAgain(npc, ChildPieces(npc, worn))
+    String dressed = DressChild(npc) ; 0.3.72: at once, before anything slower
     Bool protectionOk = ApplyProtection(index)
     Bool personalityOk = True
     If EnsureBehaviourStorage() && PersonalityChoice[index] >= 10000
@@ -2139,12 +2366,26 @@ String Function ReviveMenuSlot(Int index)
     If !statsOk
         report += " Class stats could NOT be reapplied."
     EndIf
-    Return report
+    ; 0.3.70 (item 114, user test8 D3): Resurrect empties the inventory, so a child gets new Child's Clothes and wears them.
+    String dressedAgain = DressChild(npc)
+    If dressed == ""
+        dressed = dressedAgain
+    EndIf
+    Return report + dressed
 EndFunction
 
 ; 0.3.53 (menu 0.7.84, S1): tells the DLL this NPC's saved look assignment whenever the controller changes it; the DLL
 ; restores Actor Builder's looks after a load from what it knows (no Papyrus round trip per NPC).
+; 0.3.72 (1.1.0-test16): for a child the DLL hears "its race's child starter"; the arrays keep its own adult look untouched.
 Function ShareLook(Int index)
+    If Slots[index] != None
+        Race current = Slots[index].GetRace()
+        String childKey = ChildStarterPreset(current, Slots[index])
+        If childKey != ""
+            NPCBAppearance.NoteLookAssignment(Slots[index], childKey, current, AppearanceRestoring[index])
+            Return
+        EndIf
+    EndIf
     NPCBAppearance.NoteLookAssignment(Slots[index], AppearancePresets[index], AppearanceRaces[index], AppearanceRestoring[index])
 EndFunction
 
@@ -2245,6 +2486,26 @@ String[] Function GetMenuLookAssignments()
             i += 1
         EndWhile
     EndIf
+    ; 0.3.72 (1.1.0-test16): an Actor that is a child gets its race's child starter, whatever adult look is stored for it
+    ; (that one stays stored). So a child made by an older version gets a child's head at its first load.
+    If Slots.Length == 20
+        Race nordChild = ScabChildRace("Nord")
+        Race imperialChild = ScabChildRace("Imperial")
+        Race redguardChild = ScabChildRace("Redguard")
+        Race bretonChild = ScabChildRace("Breton")
+        Race current = None
+        i = 0
+        While i < 20
+            If Slots[i] != None
+                current = Slots[i].GetRace()
+                If current != None && (current == nordChild || current == imperialChild || current == redguardChild || current == bretonChild)
+                    fields[2 + i] = ChildStarterPreset(current, Slots[i])
+                    fields[22 + i] = "" + current.GetFormID()
+                EndIf
+            EndIf
+            i += 1
+        EndWhile
+    EndIf
     If LegacyStartingData
         fields[42] = "legacy"
     ElseIf StartingData == 0 && PoolPrepared && IsRunning()
@@ -2269,6 +2530,15 @@ String Function RestoreMenuSlotAppearance(Int index, Bool restorePresent = False
     EndIf
     String presetKey = AppearancePresets[index]
     Race desired = AppearanceRaces[index]
+    ; 0.3.72: a child gets its race's child starter (Revive, and the fallback after a load), never its stored adult look.
+    String childKey = ""
+    If Slots[index] != None
+        childKey = ChildStarterPreset(Slots[index].GetRace(), Slots[index])
+    EndIf
+    If childKey != ""
+        presetKey = childKey
+        desired = Slots[index].GetRace()
+    EndIf
     If presetKey == "" || desired == None
         Return "No appearance assignment for slot."
     EndIf
@@ -2279,12 +2549,12 @@ String Function RestoreMenuSlotAppearance(Int index, Bool restorePresent = False
     If npc == None || npc.IsDead() || npc.IsDisabled() || !npc.Is3DLoaded()
         Return "Appearance restoration deferred until actor loads."
     EndIf
-    If npc.GetRace() != desired || !IsMenuRace(desired)
+    If npc.GetRace() != desired || (childKey == "" && !IsMenuRace(desired))
         Return "Race differs from assignment. External changes respected."
     EndIf
     ; 0.3.52 (menu 0.7.81, user 2026-11-23): another tool changed this look after Actor Builder's (the DLL compared it when
     ; the game saved): leave it alone. Actor Builder's next race change, Load NPC or Reset hands the look back.
-    If NPCBAppearance.LookKeptByOtherTool(npc)
+    If childKey == "" && NPCBAppearance.LookKeptByOtherTool(npc)
         Return "Look changed by another tool after Actor Builder's. Actor Builder keeps that look."
     EndIf
     ; A head existing does not prove the assigned appearance survived loading.
@@ -2869,9 +3139,11 @@ String Function ManageBlocker(Int index, Bool allowFollower = False)
         Return "The NPC or the player is unavailable or dead."
     EndIf
     String who = npc.GetDisplayName()
-    If playerRef.IsInCombat()
+    ; 1.0.1 (item 103, user 2026-12-08): Deploy / Move to Player (allowFollower) works in combat, so an Actor can be
+    ; brought in to help. Recall and the other moves still wait until the fight is over.
+    If playerRef.IsInCombat() && !allowFollower
         Return "You are in combat."
-    ElseIf npc.IsInCombat()
+    ElseIf npc.IsInCombat() && !allowFollower
         Return who + " is in combat."
     ElseIf npc.IsInDialogueWithPlayer()
         Return who + " is talking to you."
@@ -3008,6 +3280,15 @@ Bool Function CanCorrectDeployment(Actor npc, Actor playerRef, Cell targetCell, 
     Return !playerRef.IsInCombat() && !playerRef.IsOnMount() && playerRef.GetCurrentScene() == None
 EndFunction
 
+; 0.3.68: loaded, and in a state CanCorrectDeployment refuses for longer than the 3 s placement check (a follower, a
+; commanded or mounted Actor, a fight): no correction will come, so Deploy stops waiting for one.
+Bool Function CorrectionNeverComes(Actor npc, Actor playerRef)
+    If !npc.Is3DLoaded() || !playerRef.Is3DLoaded()
+        Return False
+    EndIf
+    Return npc.IsPlayerTeammate() || npc.IsCommandedActor() || npc.IsOnMount() || playerRef.IsOnMount() || npc.IsInCombat() || playerRef.IsInCombat()
+EndFunction
+
 Function TraceDeployment(Int index, String phase, Actor playerRef)
     Actor npc = Slots[index]
     Debug.Trace("[NPCBuilder] Deploy " + phase + "; slot=" + (index + 1) + "; ref=" + npc + "; state=" + SlotStates[index] + "; faction=" + npc.IsInFaction(GetBackstageFaction()) + "; owned=" + AddedBackstageFaction[index] + "; lock=" + StationMoveLocks[index])
@@ -3072,9 +3353,10 @@ Function DeploySlot(Int index, Bool checked = False)
     Bool committed = False
     Bool placementVerified = False
     Bool corrected = False
+    Bool gaveUp = False ; 0.3.68
     Float separation = -1.0
     Float firstDistance = -1.0
-    While attempt < 12 && !placementVerified
+    While attempt < 12 && !placementVerified && !gaveUp
         If attempt > 0
             Utility.Wait(0.25)
         EndIf
@@ -3103,6 +3385,10 @@ Function DeploySlot(Int index, Bool checked = False)
             If CanCorrectDeployment(npc, playerRef, targetCell, targetWorld)
                 corrected = True
                 npc.MoveTo(playerRef, 0.0, 0.0, 0.0, True)
+            ElseIf CorrectionNeverComes(npc, playerRef)
+                ; 0.3.68 (slow Move to Player, user 2026-12-09): a follower (teammate), a commanded or mounted Actor, or a
+                ; fight is never corrected, so the rest of the 12 x 0.25 s checks only waited (7-8 s per follower). Stop.
+                gaveUp = True
             EndIf
         EndIf
         attempt += 1
@@ -3123,8 +3409,9 @@ Function DeploySlot(Int index, Bool checked = False)
     npc.SetAlpha(1.0, True) ; 0.3.43 A: fade in where it stands now
     npc.EvaluatePackage()
     Busy = False
-    Debug.Trace("[NPCBuilder] Deploy slot=" + (index + 1) + " took " + (Utility.GetCurrentRealTime() - startedAt) + " s; samples=" + attempt + "; first landing=" + firstDistance + "; corrected=" + corrected + "; close=" + placementVerified + "; distance=" + separation + " (0.3.44 timing)")
-    If placementVerified
+    Debug.Trace("[NPCBuilder] Deploy slot=" + (index + 1) + " took " + (Utility.GetCurrentRealTime() - startedAt) + " s; samples=" + attempt + "; first landing=" + firstDistance + "; corrected=" + corrected + "; stopped early=" + gaveUp + "; close=" + placementVerified + "; distance=" + separation + " (0.3.44 timing)")
+    If placementVerified || gaveUp
+        ; 0.3.68: a follower or fighter that landed further off walks over by itself (no correction is made for it).
         Note("Actor Builder: deployed slot " + (index + 1) + " nearby.")
     Else
         Note("Actor Builder: deployed slot " + (index + 1) + "; backstage exclusion cleared, close placement unverified. See Papyrus log.")
@@ -3145,9 +3432,26 @@ String Function PrepareUninstall()
     If !Game.IsMovementControlsEnabled() || !Game.IsFightingControlsEnabled()
         Return "Player controls are restricted. Nothing changed."
     EndIf
+    ; 0.3.71 (review finding 10): the player must not save inside a room that goes away with the mod, and a wedding that is
+    ; being arranged would end with a missing spouse.
+    Actor playerRef = Game.GetPlayer()
+    If playerRef == None || InModCell(playerRef)
+        Return "Not prepared: you are in the Actors' backstage room, which is removed together with Actor Builder. Leave it first, then try again. Nothing changed."
+    EndIf
+    If WeddingRunning()
+        Faction marriage = PotentialMarriageFaction()
+        Int w = 0
+        While w < 20
+            If Slots[w] != None && !Slots[w].IsDead() && ((MarriageEligible.Length == 20 && MarriageEligible[w]) || (marriage != None && Slots[w].IsInFaction(marriage)))
+                Return "Not prepared: a wedding is being arranged and " + Slots[w].GetDisplayName() + " may be the one you marry. Finish or cancel the wedding first. Nothing changed."
+            EndIf
+            w += 1
+        EndWhile
+    EndIf
     Faction married = PlayerMarriedFaction()
     String spouses = ""
     String followers = ""
+    String dead = ""
     Int i = 0
     While i < 20
         Actor npc = Slots[i]
@@ -3157,6 +3461,8 @@ String Function PrepareUninstall()
             ElseIf npc.IsPlayerTeammate()
                 followers += Listed(followers, npc.GetDisplayName())
             EndIf
+        ElseIf npc != None && !InModCell(npc)
+            dead += Listed(dead, npc.GetDisplayName())
         EndIf
         i += 1
     EndWhile
@@ -3176,18 +3482,47 @@ String Function PrepareUninstall()
             ObjectReference station = GetStation(i)
             If blocker == "" && station != None && station.GetParentCell() != None
                 MoveBackstage(i, False, True)
-                moved += 1
+                ; 0.3.71: counted only when it really stands in its backstage room (MoveBackstage can stop early).
+                If SlotStates[i] == 1 && npc.GetParentCell() == station.GetParentCell()
+                    moved += 1
+                Else
+                    stuck += Listed(stuck, npc.GetDisplayName())
+                EndIf
             Else
                 stuck += Listed(stuck, npc.GetDisplayName())
             EndIf
         EndIf
         i += 1
     EndWhile
-    Debug.Trace("[NPCBuilder] Prepare to uninstall: " + moved + " sent backstage; not moved: " + stuck)
-    If stuck != ""
-        Return "Partly prepared: " + moved + " Actor(s) sent backstage, but " + stuck + " could not be moved now (combat, dialogue or a scene?). Try again in a moment."
+    Debug.Trace("[NPCBuilder] Prepare to uninstall: " + moved + " sent backstage; not moved: " + stuck + "; dead: " + dead)
+    String deadNote = ""
+    If dead != ""
+        deadNote = " Dead, left where they fell: " + dead + " (body and belongings go away with the mod)."
     EndIf
-    Return "Prepared to uninstall: no spouse or follower among the Actors; " + moved + " sent backstage. Now save in a NEW slot, quit, and remove Actor Builder. Changed your mind? Just keep playing: nothing needs undoing."
+    If stuck != ""
+        Return "Partly prepared: " + moved + " Actor(s) sent backstage, but " + stuck + " could not be moved now (combat, dialogue or a scene?). Try again in a moment." + deadNote
+    EndIf
+    Return "Prepared to uninstall: no spouse or follower among the Actors; " + moved + " sent backstage." + deadNote + " Now save in a NEW slot, quit, and remove Actor Builder. Changed your mind? Just keep playing: nothing needs undoing."
+EndFunction
+
+; 0.3.71: in one of Actor Builder's own cells (the holding cell, or a backstage room holding a station).
+Bool Function InModCell(Actor who)
+    Cell here = who.GetParentCell()
+    If here == None
+        Return False
+    EndIf
+    If here == (Game.GetFormFromFile(0x1000, "NPCBuilder.esp") as Cell)
+        Return True
+    EndIf
+    Int i = 0
+    While i < 20
+        ObjectReference station = GetStation(i)
+        If station != None && station.GetParentCell() == here
+            Return True
+        EndIf
+        i += 1
+    EndWhile
+    Return False
 EndFunction
 
 String Function Listed(String list, String name)
@@ -3195,4 +3530,453 @@ String Function Listed(String list, String name)
         Return name
     EndIf
     Return ", " + name
+EndFunction
+
+; ---------------------------------------------------------------------------------------------------------------------
+; 1.0.1-test7 child Actors, route C (vault "SCAB - Design child Actors route C", sections 2 and 3). Actor Builder's four
+; child races (NPCBuilder.esp 0x1510-0x1513) keep the vanilla Child flag; the DLL lets these Actors be hurt and fight.
+; Reached from the race window (CHILD RACES, single and Group edit) and the AI hook (`child slot=N people=...`).
+; 0.3.72 (1.1.0-test16, user 2026-12-11): a child wears its race's child starter (NPCB_Start_<people>Child<sex>: a child's face
+; and that race's default child hair). THE RULE: no function here writes the stored adult look (AppearancePresets,
+; AppearanceRaces, HumanPresets, OriginalPresets) while the Actor is a child; only ChildKeepAdultFace (still an adult) and
+; ChildLeftFace (an adult again) do. The DLL's StagePreset refuses a child's face as well.
+
+Race Function ScabChildRace(String people)
+    Int formID = 0
+    If people == "Nord"
+        formID = 0x1510
+    ElseIf people == "Imperial"
+        formID = 0x1511
+    ElseIf people == "Redguard"
+        formID = 0x1512
+    ElseIf people == "Breton"
+        formID = 0x1513
+    EndIf
+    If formID == 0
+        Return None
+    EndIf
+    Return Game.GetFormFromFile(formID, "NPCBuilder.esp") as Race
+EndFunction
+
+Bool Function IsScabChildRace(Race candidate)
+    If candidate == None
+        Return False
+    EndIf
+    Return candidate == ScabChildRace("Nord") || candidate == ScabChildRace("Imperial") || candidate == ScabChildRace("Redguard") || candidate == ScabChildRace("Breton")
+EndFunction
+
+; Marriage off for good on a child: SCAB's flag, SCAB's membership, and PotentialMarriageFaction even when Actor Builder
+; did not add it (the record or another mod might have); a Lover rank is lowered to Ally. Returns "" or a short note.
+String Function ChildMarriageOff(Int index)
+    Actor npc = Slots[index]
+    Actor playerRef = Game.GetPlayer()
+    String note = ""
+    If MarriageEligible[index] || AddedMarriageFaction[index]
+        MarriageEligible[index] = False
+        ApplySocialFactions(index)
+        note = " marriage off"
+    EndIf
+    Faction marriage = PotentialMarriageFaction()
+    If marriage != None && npc.IsInFaction(marriage)
+        npc.RemoveFromFaction(marriage)
+        AddedMarriageFaction[index] = False
+        note = " marriage off"
+    EndIf
+    If playerRef != None && npc.GetRelationshipRank(playerRef) > 3
+        npc.SetRelationshipRank(playerRef, 3)
+        note += " relationship Lover -> Ally"
+    EndIf
+    Return note
+EndFunction
+
+; Every load (RestoreMenuSlotBehaviour): no child slot keeps marriage eligibility (older saves, console edits). 0.3.73: nor
+; one with a child voice (AssignedVoices too: the voice itself may be put back a moment later).
+String Function ClearChildMarriage()
+    If Slots.Length != 20 || !EnsureSocialStorage()
+        Return ""
+    EndIf
+    String fixed = ""
+    Int i = 0
+    While i < 20
+        If Slots[i] != None && IsScabChildRace(Slots[i].GetRace())
+            String note = ChildMarriageOff(i) + DressChild(Slots[i]) ; 0.3.70 (item 114): never a bare child after a load
+            If note != ""
+                fixed += " slot " + (i + 1) + ":" + note + ";"
+                Debug.Trace("[NPCBuilder Child] load pass slot=" + (i + 1) + note)
+            EndIf
+        ElseIf Slots[i] != None && (CountsAsChild(i) || (AssignedVoices.Length == 20 && NPCBAppearance.IsChildVoice(AssignedVoices[i])))
+            String voiceNote = ChildMarriageOff(i)
+            If voiceNote != ""
+                fixed += " slot " + (i + 1) + " (child voice):" + voiceNote + ";"
+                Debug.Trace("[NPCBuilder Child] load pass slot=" + (i + 1) + " (child voice)" + voiceNote)
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    If fixed == ""
+        Return ""
+    EndIf
+    Return " Child Actors:" + fixed
+EndFunction
+
+; people = "Nord" / "Imperial" / "Redguard" / "Breton": become that child race; "" = back to the race it had before.
+String Function ChangeMenuSlotChildRace(Int index, String people)
+    If index < 0 || index >= 20 || Slots.Length != 20
+        Return "Invalid NPC slot. No race changed."
+    EndIf
+    If !IsRunning() || !PoolPrepared || NextSlot != 20 || PendingPreparation != -1
+        Return "Actor Builder is not ready. No race changed."
+    EndIf
+    If Busy || MenuOpen || TravelBusy || InitializationInProgress || IsStarting() || IsStopping() || Utility.IsInMenuMode()
+        Return "Actor Builder is busy or a menu is open. No race changed."
+    EndIf
+    Actor npc = Slots[index]
+    Actor playerRef = Game.GetPlayer()
+    If npc == None || playerRef == None || npc.IsDead() || npc.IsDisabled() || !npc.Is3DLoaded()
+        Return "NPC must be alive and loaded nearby. No race changed."
+    EndIf
+    If npc.IsInCombat() || playerRef.IsInCombat() || npc.IsInDialogueWithPlayer() || npc.GetCurrentScene() != None || npc.IsOnMount() || npc.IsCommandedActor()
+        Return "Finish combat, dialogue, scenes or commanded activity before changing race."
+    EndIf
+    If !EnsureSocialStorage()
+        Return "Follower storage unavailable. No race changed."
+    EndIf
+    ; 0.3.72: both ways load a face now, like every other race change.
+    If CharGen.IsExternalEnabled()
+        Return "Race changes require the tested non-external RaceMenu mode. No race changed."
+    EndIf
+    If !EnsureAppearanceStorage()
+        Return "Appearance storage unavailable. No race changed."
+    EndIf
+    If AppearanceRestoring[index]
+        Return "Appearance restoration is already running. No race changed."
+    EndIf
+    If ChildFromRace.Length != 20
+        ChildFromRace = new Race[20]
+    EndIf
+    Race current = npc.GetRace()
+    Race desired = None
+    String childKey = ""
+    String keepNote = ""
+    If people == ""
+        If !IsScabChildRace(current)
+            Return npc.GetDisplayName() + " is not one of Actor Builder's child Actors. No race changed."
+        EndIf
+        desired = ChildFromRace[index]
+        If desired == None
+            desired = ResolveMenuRace("Nord")
+        EndIf
+    Else
+        desired = ScabChildRace(people)
+        If desired == None
+            Return "Unknown child race (Nord, Imperial, Redguard or Breton). No race changed."
+        EndIf
+        If current == desired
+            Return npc.GetDisplayName() + " already has that race."
+        EndIf
+        childKey = ChildStarterPreset(desired, npc)
+        If childKey == "" || !NPCBAppearance.HasPreset(childKey)
+            Return "The child face files for this race are missing from the NPCB mod. No race changed."
+        EndIf
+        Faction married = PlayerMarriedFaction()
+        If married != None && npc.IsInFaction(married)
+            Return npc.GetDisplayName() + " is your spouse: cannot become a child. Nothing changed."
+        EndIf
+        If WeddingRunning() && (MarriageEligible[index] || npc.IsInFaction(PotentialMarriageFaction()))
+            Return "A wedding is being arranged: " + npc.GetDisplayName() + " cannot become a child. Nothing changed."
+        EndIf
+        If !IsScabChildRace(current)
+            If !IsMenuRace(current)
+                Return "Current race is unsupported. Custom races are excluded."
+            EndIf
+            ChildFromRace[index] = current
+            ; 0.3.69 (item 112): keep the adult face it has now, so leaving the child race can rebuild it.
+            keepNote = ChildKeepAdultFace(index, npc, current)
+        EndIf
+    EndIf
+    Busy = True
+    AppearanceRestoring[index] = True ; 0.3.72: the DLL restores no look while this runs
+    ShareLook(index)
+    VoiceType voiceBefore = npc.GetActorBase().GetVoiceType()
+    ; 0.3.69 (1.0.1-test8, user test7 B3): SetRace takes the clothes off (Child's Clothes 000467BF included): note what
+    ; the Actor wears now and put it back on after the change.
+    Form[] worn = WornNow(npc)
+    npc.SetRace(desired)
+    Int attempts = 0
+    While npc.GetRace() != desired && attempts < 50
+        Utility.Wait(0.1)
+        attempts += 1
+    EndWhile
+    If voiceBefore != None && npc.GetActorBase().GetVoiceType() != voiceBefore
+        npc.GetActorBase().SetVoiceType(voiceBefore)
+    EndIf
+    String report = ""
+    If npc.GetRace() != desired
+        WearAgain(npc, worn)
+        DressChild(npc)
+        AppearanceRestoring[index] = False
+        ShareLook(index)
+        Busy = False
+        Return "Race change could not be verified. Check the Papyrus log."
+    EndIf
+    If people == ""
+        ChildFromRace[index] = None
+        report = npc.GetDisplayName() + " is no longer a child (" + desired.GetName() + ")."
+        ; 0.3.69 (item 112, user test7 H3): after a save and relaunch the head the child had is gone, and SetRace alone
+        ; left the adult with a black face. Rebuild the head with Actor Builder's look for this race (like a race change).
+        ShareLook(index) ; 0.3.72: the DLL hears the adult look again
+        report += ChildLeftFace(index, npc, desired)
+    Else
+        ; 0.3.72: dressed first (SetRace took the clothes off), then the child's head.
+        report = ChildDressNow(npc, worn)
+        worn = ChildPieces(npc, worn)
+        ShareLook(index)
+        report = ChildFace(npc, desired, childKey) + keepNote + report
+        ; 0.3.74: the race's own label; "people" could come back as "IMPERIAL" (Papyrus keeps the first spelling it saw).
+        String article = " is now a"
+        If desired == ScabChildRace("Imperial")
+            article = " is now an"
+        EndIf
+        report = npc.GetDisplayName() + article + RaceLabel(desired) + "." + ChildMarriageOff(index) + report
+        ; Children flee at Cowardly (po3's note): a child that can fight gets Average confidence.
+        If npc.GetBaseActorValue("Confidence") < 1.0
+            npc.SetActorValue("Confidence", 2.0)
+            report += " Confidence raised from Cowardly to Average so it can fight."
+        EndIf
+    EndIf
+    WearAgain(npc, worn)
+    ; 0.3.70 (item 114): a new child gets Child's Clothes and wears them unless it already wears clothes made for children.
+    report += DressChild(npc)
+    ; 0.3.72: RaceMenu's face load may change the voice like SetRace can.
+    If voiceBefore != None && npc.GetActorBase().GetVoiceType() != voiceBefore
+        npc.GetActorBase().SetVoiceType(voiceBefore)
+    EndIf
+    If people == ""
+        report += AdultVoiceLimit(index) ; 0.3.73 (item 130)
+    EndIf
+    AppearanceRestoring[index] = False
+    ShareLook(index)
+    npc.EvaluatePackage()
+    Busy = False
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + "; race=" + npc.GetRace() + "; " + report)
+    Return report
+EndFunction
+
+; 0.3.72: one look onto an Actor, loaded twice like every race change (RaceMenu's LoadCharacter rebuilds the head; SetRace
+; alone does not). RaceLookKey first puts the right face skin on the record: none for a child, its own for an adult it fits.
+Bool Function LoadLookTwice(Actor npc, Race desired, String presetKey)
+    String loadKey = NPCBAppearance.RaceLookKey(presetKey, npc)
+    Bool applied = CharGen.LoadCharacter(npc, desired, loadKey)
+    Utility.Wait(0.1)
+    If applied
+        applied = CharGen.LoadCharacter(npc, desired, loadKey)
+    EndIf
+    Utility.Wait(0.1)
+    Return applied
+EndFunction
+
+; 0.3.72 (1.1.0-test16): the child's head for an Actor that just became a child. Stores nothing (see THE RULE above).
+; Returns "" or a note for the report.
+String Function ChildFace(Actor npc, Race desired, String childKey)
+    Bool applied = LoadLookTwice(npc, desired, childKey)
+    Debug.Trace("[NPCBuilder Child] " + npc.GetDisplayName() + ": child face " + childKey + "; applied=" + applied)
+    If !applied
+        Return " Its child face could not be loaded: save, quit to desktop and load that save to try again."
+    EndIf
+    NPCBAppearance.MarkOwnLook(npc)
+    Return ""
+EndFunction
+
+; 0.3.69 (item 112): the face for an Actor that just left a child race. Its look assignment (AppearancePresets /
+; AppearanceRaces) never changes while it is a child, so: the assigned look when it is for this race, otherwise the
+; look Reset gives back when this is the plugin's race, otherwise this race's starter face. Returns "" or a note for the
+; report. 0.3.72: the head in memory is the child's now, so some adult head is always loaded: when the stored look cannot
+; be, this race's starter face for the moment (the stored look stays stored and is tried again at the next load).
+String Function ChildLeftFace(Int index, Actor npc, Race desired)
+    String presetKey = ""
+    String starterKey = StarterPreset(desired, npc)
+    If AppearancePresets[index] != "" && AppearanceRaces[index] == desired
+        presetKey = AppearancePresets[index]
+    ElseIf OriginalPresets[index] != "" && desired == OriginalRace()
+        presetKey = OriginalPresets[index]
+    Else
+        presetKey = starterKey
+    EndIf
+    Bool applied = False
+    If presetKey != "" && NPCBAppearance.HasPreset(presetKey)
+        If !IsBeastRace(desired)
+            NPCBAppearance.RestoreSkinTone(npc, presetKey)
+        EndIf
+        applied = LoadLookTwice(npc, desired, presetKey)
+    EndIf
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + "; face rebuilt from " + presetKey + "; applied=" + applied)
+    If applied
+        NPCBAppearance.MarkOwnLook(npc)
+        NPCBAppearance.ApplyRaceEyes(npc)
+        If AppearancePresets[index] == "" || AppearanceRaces[index] != desired
+            AppearancePresets[index] = presetKey
+            AppearanceRaces[index] = desired
+        EndIf
+        Return ""
+    EndIf
+    If starterKey != "" && starterKey != presetKey && NPCBAppearance.HasPreset(starterKey) && LoadLookTwice(npc, desired, starterKey)
+        NPCBAppearance.MarkOwnLook(npc)
+        NPCBAppearance.ApplyRaceEyes(npc)
+        Return " Its own face could not be loaded (" + presetKey + "), so it has its race's plain face for now; its own is tried again when you next load a save."
+    EndIf
+    Return " Its face could not be rebuilt: change its race once more if it looks wrong."
+EndFunction
+
+; 0.3.69 (item 112): before an adult becomes a child. An Actor whose look Actor Builder has not recorded for its current
+; race (the plugin's own face, or another tool's) gets its face saved as its look, so ChildLeftFace can rebuild it when
+; it leaves the child race. Nothing else changes; a failed snapshot only means a plain face later.
+; 0.3.72: also when another tool changed the look after Actor Builder's: the face it shows now is the one that comes back.
+; Returns "" or a note for the report.
+String Function ChildKeepAdultFace(Int index, Actor npc, Race current)
+    NPCBAppearance.ShowOwnEyes(npc) ; as before every race change: a vampire's own eyes back on its record
+    Bool stored = AppearancePresets[index] != "" && AppearanceRaces[index] == current && NPCBAppearance.HasPreset(AppearancePresets[index])
+    If stored && !NPCBAppearance.LookKeptByOtherTool(npc)
+        Return ""
+    EndIf
+    String lost = " Note: its own face could not be saved first, so it gets a plain face when it is an adult again."
+    If stored
+        lost = " Note: the face another tool gave it could not be saved first, so Actor Builder's last look for it comes back when it is an adult again."
+    EndIf
+    String presetKey = NPCBAppearance.NewPresetKey(npc)
+    If presetKey == ""
+        Return lost
+    EndIf
+    CharGen.SaveCharacterPreset(npc, presetKey)
+    If !NPCBAppearance.StagePreset(presetKey, npc)
+        Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + "; adult face snapshot failed (kept as before)")
+        Return lost
+    EndIf
+    If OriginalPresets[index] == "" && AppearancePresets[index] == "" && current == OriginalRace()
+        OriginalPresets[index] = presetKey
+    EndIf
+    If !IsBeastRace(current)
+        HumanPresets[index] = presetKey
+    EndIf
+    AppearancePresets[index] = presetKey
+    AppearanceRaces[index] = current
+    ShareLook(index)
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + "; adult face kept as " + presetKey)
+    Return ""
+EndFunction
+
+; 0.3.69 (1.0.1-test8): what an Actor wears now (every biped slot, each item once; unused entries None).
+Form[] Function WornNow(Actor npc)
+    Form[] worn = New Form[32]
+    Int n = 0
+    Int bit = 0
+    While bit < 32
+        Form piece = npc.GetWornForm(Math.LeftShift(1, bit))
+        If piece != None && worn.Find(piece) < 0
+            worn[n] = piece
+            n += 1
+        EndIf
+        bit += 1
+    EndWhile
+    Return worn
+EndFunction
+
+; 0.3.70 (item 114, user test8 D3): a child Actor that wears nothing made for children on its body (nothing, or adult
+; clothing that shows nothing on a child's body) gets Child's Clothes (Skyrim.esm 000467BF) put in its inventory when it
+; has none, and wears them. Returns "" or a note for the report.
+String Function DressChild(Actor npc)
+    If npc == None || npc.IsDead() || !IsScabChildRace(npc.GetRace())
+        Return ""
+    EndIf
+    Armor clothes = Game.GetFormFromFile(0x000467BF, "Skyrim.esm") as Armor
+    If clothes == None
+        Return ""
+    EndIf
+    Form body = npc.GetWornForm(0x00000004)
+    If body != None && FitsChild(body)
+        Return ""
+    EndIf
+    If npc.GetItemCount(clothes) < 1
+        npc.AddItem(clothes, 1, True)
+    EndIf
+    npc.EquipItem(clothes, False, True)
+    Debug.Trace("[NPCBuilder Child] " + npc.GetDisplayName() + ": Child's Clothes put on (body slot had " + body + ")")
+    Return " Child's Clothes put on."
+EndFunction
+
+; 0.3.72: right after SetRace took the clothes off: the child's clothes it wore before (child to child) back on at once, else
+; Child's Clothes. Returns DressChild's note.
+String Function ChildDressNow(Actor npc, Form[] worn)
+    Int k = 0
+    While k < worn.Length
+        If OnBody(worn[k]) && FitsChild(worn[k]) && npc.GetItemCount(worn[k]) > 0
+            npc.EquipItem(worn[k], False, True)
+            k = worn.Length
+        EndIf
+        k += 1
+    EndWhile
+    Return DressChild(npc)
+EndFunction
+
+; 0.3.72: what of `worn` may go back on a child: everything except body clothing without a child's model (putting that on
+; would take the child's clothes off and show nothing). An adult: everything.
+Form[] Function ChildPieces(Actor npc, Form[] worn)
+    If !IsScabChildRace(npc.GetRace())
+        Return worn
+    EndIf
+    Int k = 0
+    While k < worn.Length
+        If OnBody(worn[k]) && !FitsChild(worn[k])
+            worn[k] = None
+        EndIf
+        k += 1
+    EndWhile
+    Return worn
+EndFunction
+
+; Clothing or armour that covers the body slot (biped slot 32).
+Bool Function OnBody(Form item)
+    Armor piece = item as Armor
+    Return piece != None && Math.LogicalAnd(piece.GetSlotMask(), 0x00000004) != 0
+EndFunction
+
+; 0.3.70: True when worn clothing has a model for children: one of its armour addons lists a vanilla child race (Nord,
+; Imperial, Redguard or Breton child), as every vanilla child clothing does. Adult clothing and armour list none.
+Bool Function FitsChild(Form item)
+    Armor piece = item as Armor
+    If piece == None
+        Return False
+    EndIf
+    Int a = 0
+    Int addons = piece.GetNumArmorAddons()
+    While a < addons
+        ArmorAddon addon = piece.GetNthArmorAddon(a)
+        If addon != None
+            Int r = 0
+            Int count = addon.GetNumAdditionalRaces()
+            While r < count
+                Race extra = addon.GetNthAdditionalRace(r)
+                If extra != None
+                    Int id = extra.GetFormID()
+                    If id == 0x0002C65B || id == 0x0002C659 || id == 0x0002C65A || id == 0x0002C65C
+                        Return True
+                    EndIf
+                EndIf
+                r += 1
+            EndWhile
+        EndIf
+        a += 1
+    EndWhile
+    Return False
+EndFunction
+
+; 0.3.69: puts back on what WornNow noted, when the Actor still has it and no longer wears it (race change, Revive).
+Function WearAgain(Actor npc, Form[] worn)
+    Utility.Wait(0.25) ; the engine finishes its own equip pass first
+    Int k = 0
+    While k < worn.Length
+        If worn[k] != None && npc.GetItemCount(worn[k]) > 0 && !npc.IsEquipped(worn[k])
+            npc.EquipItem(worn[k], False, True)
+        EndIf
+        k += 1
+    EndWhile
 EndFunction

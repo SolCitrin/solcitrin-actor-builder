@@ -251,7 +251,7 @@ namespace NPCB::FollowerRoute
         return skyrimNetLoaded && hasPackage == 0 && runsAccompanyPackage;
     }
 
-    // An Actor out in the world that Actor Builder still counts Backstage / Retired (a test save: walked out of the
+    // An Actor out in the world that Actor Builder still counts Backstage / Retired (vanilla test Save84: walked out of the
     // backstage room by that package, then teleported by another mod): no follower factions, no Actor Builder lines.
     // The DLL asks the controller only about NPCs it sees outside both Actor Builder cells (cheap native reads), and the
     // controller adopts one only when two answers about 4 s apart both name a wrong state.
@@ -267,7 +267,7 @@ namespace NPCB::FollowerRoute
     {
         return !disabled && !dead && hasCell && !inBackstageRoom && !inHoldingCell;
     }
-    // 0.7.109 (a test save, 2026-12-01): Papyrus hands strings back with the case of the first identical-ignoring-case
+    // 0.7.109 (vanilla test Save84, 2026-12-01): Papyrus hands strings back with the case of the first identical-ignoring-case
     // string in its string table, so StateLabel's "Backstage" arrived as "backstage" and 0.7.107/0.7.108 never adopted.
     // Every answer from the controller is compared ignoring case.
     inline bool SameNoCase(std::string_view a, std::string_view b)
@@ -311,6 +311,18 @@ namespace NPCB::FollowerRoute
         case Command::Follow: return name + " is following you again.";
         default: return name + " has stopped following you.";
         }
+    }
+    // 1.1.0 (review finding 6): Actor Builder cannot dismiss through Nether's Follower Framework or SeverActions, it only
+    // stops the following itself. led = who led the NPC BEFORE the dismissal (afterwards the teammate mark is gone, so
+    // WhoLeads() can't tell). Said only while that mod still holds the NPC; in Tracking mode SeverActions never led.
+    inline bool StillListedBy(Leader led, const Facts& after)
+    {
+        return (led == Leader::NFF && after.nffSeat) || (led == Leader::SeverActions && after.saClaims);
+    }
+    inline std::string StillListedMessage(Leader led, const std::string& name)
+    {
+        return name + " has stopped following you, but " + Name(led) + " still lists them as your follower. Dismiss them there too (" +
+            (led == Leader::NFF ? "their own dialogue" : "its own menu or chat") + "), or they may follow you again.";
     }
     inline std::string AlreadyMessage(const std::string& name) { return name + " is already following you."; }
     inline std::string NotFollowingMessage(const std::string& name) { return name + " isn't following you."; }

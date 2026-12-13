@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // 0.7.95 (vampires, docs/PLAN-VAMPIRISM-BUILD.md section 1): the ONE list of Actor Builder's races. The ten playable races
@@ -86,6 +87,23 @@ namespace NPCB::RaceTable
         const std::string name(gameName.empty() ? r->label : gameName);
         return r->vampire == id ? name + " vampire" : name;
     }
+
+    // 1.0.1-test7 child Actors (route C): Actor Builder's four child races in NPCBuilder.esp (local FormIDs). Menu key =
+    // people + "Child" ("NordChild"); the controller turns it into its child path (ChangeMenuSlotChildRace).
+    inline constexpr std::array<std::pair<std::string_view, std::uint32_t>, 4> childRaces{{
+        {"Nord", 0x1510}, {"Imperial", 0x1511}, {"Redguard", 0x1512}, {"Breton", 0x1513}}};
+    // "NordChild" -> "Nord"; anything else -> "".
+    inline constexpr std::string_view ChildPeople(std::string_view key) noexcept
+    {
+        for (const auto& [people, id] : childRaces) {
+            if (key.size() == people.size() + 5 && key.substr(0, people.size()) == people && key.substr(people.size()) == "Child") { return people; }
+        }
+        return {};
+    }
+    // 1.1.0-test19 (item 134): how every text names one of Actor Builder's child races: "Nord Child" (the record itself is
+    // named like the vanilla child race, just "Nord").
+    inline std::string ChildLabel(std::string_view people) { return std::string(people) + " Child"; }
+    inline constexpr bool ValidChildKey(std::string_view key) noexcept { return !ChildPeople(key).empty(); }
 
     // The 20 menu keys in menu order (each vampire right after its race).
     inline std::vector<std::string> Keys()

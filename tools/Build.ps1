@@ -1,5 +1,5 @@
 # Builds NPCBMenu.dll (SolCitrin Actor Builder), runs the native tests and stages the DLL, the Prisma UI view and the
-# 20 starter looks in build\menu-package\ (the folder tools\package_release.py reads).
+# 28 starter looks in build\menu-package\ (the folder tools\package_release.py reads).
 # Dependencies go in deps\ (see README.md, "Building"). Run from any folder:
 #   powershell -ExecutionPolicy Bypass -File tools\Build.ps1
 # 'Continue', not 'Stop': in Windows PowerShell 5.1 a native tool's stderr line (CMake's status messages) becomes an
@@ -44,8 +44,9 @@ New-Item -ItemType Directory -Path "$package\SKSE\Plugins", "$package\PrismaUI\v
 Copy-Item $dll "$package\SKSE\Plugins"
 # Prisma UI loads the view from Data\PrismaUI\views\NPCBuilder\ (the folder name stays from the mod's first name).
 foreach ($f in 'index.html', 'menu.css', 'menu.js') { Copy-Item "$project\src\PrismaMenu\$f" "$package\PrismaUI\views\NPCBuilder" }
-# The 20 read-only starter looks (one per race and sex), generated from vanilla Skyrim.esm by gen_starters.py.
+# The 28 read-only starter looks (one per race and sex, and one per child race and sex), generated from vanilla Skyrim.esm by gen_starters.py.
 $keys = foreach ($race in 'Argonian', 'Khajiit', 'Breton', 'DarkElf', 'HighElf', 'Imperial', 'Nord', 'Orc', 'Redguard', 'WoodElf') { foreach ($sex in 'Male', 'Female') { "NPCB_Start_$race$sex" } }
+$keys += foreach ($race in 'Nord', 'Imperial', 'Redguard', 'Breton') { foreach ($sex in 'Male', 'Female') { "NPCB_Start_${race}Child$sex" } }
 foreach ($key in $keys) {
     foreach ($pair in @(@('SKSE\Plugins\CharGen\Exported', "$key.jslot"), @('Textures\CharGen\Exported', "$key.dds"))) {
         $from = Join-Path (Join-Path $starters $pair[0]) $pair[1]

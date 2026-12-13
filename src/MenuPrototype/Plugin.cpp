@@ -11,6 +11,8 @@
 #include "RequiemPerks.h"
 #include "VoicePreview.h"
 #include "FollowerRouter.h"
+#include "ChildCombat.h" // 1.0.1-test7
+#include "ChildLook.h" // 1.1.0-test22
 
 #include <cstddef>
 #include <cstdint>
@@ -115,8 +117,8 @@ namespace
     }
 
 #ifndef NPCB_MENU_TESTING
-    // 1.0.2: an error in one start-up step is written to the log and the next step still runs. Nothing above this
-    // catches it, so until 1.0.1 it ended the game before the main menu.
+    // Public 1.0.2: an error in one start-up step is written to the log and the next step still runs. Nothing above this
+    // catches it, so until 1.0.1 it ended the game before the main menu (a file name in another alphabet did that).
     void Step(const char* name, void (*run)())
     {
         try {
@@ -148,14 +150,21 @@ namespace
             } else {
                 Log("Menu unavailable: framework DLL or required exports missing. NPCB hotkeys unchanged.");
             }
+#ifndef NPCB_MENU_TESTING
+            // 1.0.2-test13 (item 120, input rule R1): child Actor code patches before the game's threads run; still after
+            // every plugin's kPostLoad, so Slayable / Savage Offspring's patches are seen. Forms come at kDataLoaded.
+            NPCB::ChildCombat::InstallPatches();
+#endif
         }
 #ifndef NPCB_MENU_TESTING
         else if (message->type == SKSEMessagingInterface::kMessage_InputLoaded) {
-            // 1.0.1: written before the main menu, while no input runs yet (shared input rule R1); it still wraps (runs
-            // before) Wheeler's and SKSE Menu Framework's hooks, which they write at plugin load.
+            // 1.0.2-test13 (item 120, as public 1.0.1): written before the main menu, while no input runs yet (shared input
+            // rule R1); it still wraps (runs before) Wheeler's and SKSE Menu Framework's hooks, written at plugin load.
             NPCB::Prisma::InstallInputHook();
         }
         else if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
+            Step("child Actors", &NPCB::ChildCombat::DataLoaded); // 1.0.1-test7 child Actors (route C); 1.0.2-test13: forms only, patches at kPostPostLoad
+            Step("child looks", &NPCB::ChildLook::DataLoaded); // 1.1.0-test22 (item 136): the installed child mod's look
             Step("menu page", &NPCB::Prisma::Initialize);
             Step("looks", &NPCB::Appearance::DataLoaded);
             Step("spells", &NPCB::Spells::DataLoaded);
@@ -164,7 +173,7 @@ namespace
             Step("bug report", &NPCB::BugReport::DataLoaded); // 0.7.56 Settings.json + newest crash check
             Step("race names", &NPCB::Casing::DataLoaded); // 0.7.57 race names as the records spell them
             Step("Requiem perks", &NPCB::RequiemPerks::DataLoaded); // 0.7.60 Requiem Auto NPC Patcher's rules for Actors
-            NPCB::Prisma::OpenInputGate(); // 1.0.1 (rule R2): LAST, the input hook acts only from here on
+            NPCB::Prisma::OpenInputGate(); // 1.0.2-test13 (input rule R2): LAST, the input hook acts only from here on
         }
 #endif
         else if (message->type == SKSEMessagingInterface::kMessage_NewGame ||
@@ -189,6 +198,10 @@ namespace
             NPCB::Prisma::Reset();
             NPCB::Appearance::Reset();
 #endif
+        } else if (message->type == SKSEMessagingInterface::kMessage_SaveGame) {
+#ifndef NPCB_MENU_TESTING
+            NPCB::ChildCombat::BeforeSave(); // 1.0.1-test11: lean-spot flags never go into a save
+#endif
         }
     }
 
@@ -196,7 +209,7 @@ namespace
     {
         SKSEPluginVersionData version{};
         version.dataVersion = SKSEPluginVersionData::kVersion;
-        version.pluginVersion = 0x01000020; // 1.0.2 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
+        version.pluginVersion = 0x01010000; // 1.1.0 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
         for (std::size_t i = 0; i < sizeof(pluginName); ++i) {
             version.name[i] = pluginName[i];
         }

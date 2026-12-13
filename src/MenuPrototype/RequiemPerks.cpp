@@ -216,6 +216,26 @@ namespace NPCB::RequiemPerks
             for (auto it = wantSpells.begin(); it != wantSpells.end();) {
                 if (statSpells.contains(*it)) { statLeftOut.insert(*it); it = wantSpells.erase(it); } else { ++it; }
             }
+            // 1.0.1 (item 99): a perk whose entry is one of those abilities is left out too. Requiem's "Fortitude"
+            // (RequiemPatcherKeyword.esp 0x8A8, given to Warriors and Battle mages) has a single Ability entry,
+            // Fortify Health Per Level Warrior (0x88C): the game re-applied it each time the Actor loaded, and the spell
+            // loop below removed it again. Not given, nothing comes back; the mine loop takes it off Actors that have it.
+            std::vector<std::string> statPerksLeftOut;
+            for (auto it = wantPerks.begin(); it != wantPerks.end();) {
+                bool stat = false;
+                for (auto* entry : (*it)->perkEntries) {
+                    if (entry && entry->GetType() == RE::PERK_ENTRY_TYPE::kAbility) {
+                        auto* ability = static_cast<RE::BGSAbilityPerkEntry*>(entry)->ability;
+                        if (ability && statSpells.contains(ability)) {
+                            stat = true;
+                            statPerksLeftOut.push_back(std::format("perk {} {:08X} (its ability: {} {:08X})", Name(*it), (*it)->GetFormID(),
+                                Name(ability), ability->GetFormID()));
+                            break;
+                        }
+                    }
+                }
+                if (stat) { it = wantPerks.erase(it); } else { ++it; }
+            }
             const bool loaded3D = actor->Is3DLoaded();
             int added = 0, removed = 0, spellsAdded = 0, spellsRemoved = 0;
             auto& mine = addedPerks[slot];
@@ -277,6 +297,7 @@ namespace NPCB::RequiemPerks
             if (!statRemoved.empty() || (!statLogged[slot] && !statLeftOut.empty())) {
                 std::string left, removedText;
                 for (auto* spell : statLeftOut) { left += (left.empty() ? "" : ", ") + std::format("{} {:08X}", Name(spell), spell->GetFormID()); }
+                for (const auto& text : statPerksLeftOut) { left += (left.empty() ? "" : ", ") + text; }
                 for (const auto& text : statRemoved) { removedText += (removedText.empty() ? "" : ", ") + text; }
                 Log(std::format("Slot {} ({}): {}: Requiem stat abilities (Health/Magicka/Stamina) not given: {}. Removed from this NPC now: {}{}.",
                     slot + 1, reason, ActorName(actor), left.empty() ? std::string("none for its type") : left,
@@ -327,7 +348,8 @@ namespace NPCB::RequiemPerks
         std::error_code error;
         for (fs::directory_iterator it("Data", error), end; !error && it != end; it.increment(error)) {
             const auto name = R::Lower(PathText(it->path().filename()));
-            if (it->is_regular_file(error) && name.ends_with("_distr.ini") && name.find("requiemautopatcher") != std::string::npos) {
+            std::error_code fileError; // 1.1.0-test19: its own, so one unreadable entry no longer ends the search
+            if (it->is_regular_file(fileError) && name.ends_with("_distr.ini") && name.find("requiemautopatcher") != std::string::npos) {
                 found.push_back(it->path());
             }
         }

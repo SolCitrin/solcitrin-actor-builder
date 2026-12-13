@@ -669,6 +669,16 @@ included in this package. SKSE's licence (skse64_license.txt) places one conditi
 Skyrim Together team may not use them.
 
 ==============================================================================
+Slayable Offspring SKSE 2.2.0 and Savage Offspring SKSE 2.2.0 by powerofthree
+(GitHub repositories powerof3/SlayableOffspringSKSE and powerof3/SavageOffspringSKSE)
+==============================================================================
+Licensed under GPL-3.0. The GPL-3.0 text is in SolCitrinActorBuilder-LICENSE.txt.
+NPCBMenu.dll's child Actor damage and combat patches (ChildCombat.cpp) are adapted from these two mods: the list of
+game code spots that ask "is this a child?", their Address Library IDs and offsets, and the shape of the
+invulnerability and quest override package hooks. Actor Builder limits the patches to its own child Actors; other
+children in your game are unchanged.
+
+==============================================================================
 Thanks
 ==============================================================================
 Thanks to phenderix for PROTEUS, where this mod started. No PROTEUS file, record or code ships in this download.

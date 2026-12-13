@@ -2,7 +2,9 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 #include "Looks.h"
+#include "ChildLook.h"
 #include "AppearancePersistence.h"
+#include "ChildCombat.h"
 #include "LookFingerprint.h"
 #include "NotificationLog.h"
 #include <array>
@@ -87,6 +89,40 @@ namespace NPCB::Looks
 
         // 0.7.97 (diagnostic, 0.7.96 test: a sunken vampire face on a normal head part): what the NPC's face really shows:
         // the face geometry's diffuse / normal / tint textures and the NPC's own head texture set (none = the race's).
+        // 1.1.0-test23: the tint picture the face geometry really draws with. The texture PATH alone proved nothing
+        // (items 84 and 136): it named the right look while the screen showed NPCBuilder.esp's own face tint.
+        std::string DrawnTint(RE::BSLightingShaderMaterialBase* material)
+        {
+            if (!material || material->GetFeature() != RE::BSShaderMaterial::Feature::kFaceGen) { return "not a face material"; }
+            const auto& texture = static_cast<RE::BSLightingShaderMaterialFacegen*>(material)->tintTexture;
+            const char* name = texture ? texture->name.c_str() : nullptr;
+            return !texture ? "none" : name && *name ? std::string(name) : std::string("without a name");
+        }
+        RE::BSLightingShaderMaterialBase* FaceMaterial(RE::Actor* actor)
+        {
+            auto* base = actor ? actor->GetActorBase() : nullptr;
+            auto* face = actor ? actor->GetFaceNode() : nullptr;
+            auto* facePart = base ? base->GetHeadPartByType(RE::BGSHeadPart::HeadPartType::kFace) : nullptr;
+            auto* object = face && facePart ? face->GetObjectByName(facePart->formEditorID) : nullptr;
+            auto* geometry = object ? object->AsGeometry() : nullptr;
+            auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
+            auto* shader = property ? netimmerse_cast<RE::BSLightingShaderProperty*>(property) : nullptr;
+            return shader && shader->material && shader->material->GetType() == RE::BSShaderMaterial::Type::kLighting ?
+                static_cast<RE::BSLightingShaderMaterialBase*>(shader->material) : nullptr;
+        }
+        // The names of everything on the head (two faces at once would show here).
+        std::string HeadMeshes(RE::Actor* actor)
+        {
+            auto* face = actor ? actor->GetFaceNode() : nullptr;
+            if (!face) { return "none"; }
+            std::string text;
+            int count = 0;
+            for (const auto& child : face->GetChildren()) {
+                if (!child || ++count > 24) { continue; }
+                text += (text.empty() ? "" : ", ") + std::string(child->name.empty() ? "(no name)" : child->name.c_str());
+            }
+            return text.empty() ? std::string("none") : text;
+        }
         std::string FaceTextures(RE::Actor* actor)
         {
             auto* base = actor ? actor->GetActorBase() : nullptr;
@@ -106,7 +142,7 @@ namespace NPCB::Looks
                     return std::string(text && *text ? text : "-");
                 };
                 out += "; textures " + path(RE::BSTextureSet::Texture::kDiffuse) + " | " + path(RE::BSTextureSet::Texture::kNormal) +
-                    " | tint " + path(RE::BSTextureSet::Texture::kMultilayer);
+                    " | tint " + path(RE::BSTextureSet::Texture::kMultilayer) + "; tint drawn " + DrawnTint(material) + "; head meshes " + HeadMeshes(actor);
             } else {
                 out += "; face geometry not built";
             }
@@ -114,7 +150,7 @@ namespace NPCB::Looks
             out += set ? std::format("; head texture set {:08X}", set->GetFormID()) : std::string("; head texture set none (the race's default)");
             // 0.7.98: face slider 19 (index 18) is the game's VampireMorph; 3.4e38 = "not set" (the race decides).
             if (base && base->faceData) { out += std::format("; slider 19 (vampire morph) {:g}", base->faceData->morphs[18]); }
-            return out;
+            return out + ChildLook::ShapeCheck(actor); // 1.1.0-test24
         }
 
         std::string Name(RE::Actor* actor, int slot)
@@ -144,6 +180,28 @@ namespace NPCB::Looks
             }
         }
         Log(std::format("Recorded NPCBuilder.esp's own starting faces for {}/20 Actors ({} different faces).", found, unique));
+    }
+
+    bool FaceTintMissing(RE::Actor* actor)
+    {
+        auto* base = actor ? actor->GetActorBase() : nullptr;
+        auto* face = actor ? actor->GetFaceNode() : nullptr;
+        auto* facePart = base ? base->GetHeadPartByType(RE::BGSHeadPart::HeadPartType::kFace) : nullptr;
+        auto* object = face && facePart ? face->GetObjectByName(facePart->formEditorID) : nullptr;
+        auto* geometry = object ? object->AsGeometry() : nullptr;
+        auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
+        auto* shader = property ? netimmerse_cast<RE::BSLightingShaderProperty*>(property) : nullptr;
+        auto* material = shader && shader->material && shader->material->GetType() == RE::BSShaderMaterial::Type::kLighting ?
+            static_cast<RE::BSLightingShaderMaterialBase*>(shader->material) : nullptr;
+        if (!material || !material->textureSet) { return false; }
+        const char* tint = material->textureSet->GetTexturePath(RE::BSTextureSet::Texture::kMultilayer);
+        return !tint || !*tint;
+    }
+    bool ShowsPluginTint(RE::Actor* actor)
+    {
+        auto name = DrawnTint(FaceMaterial(actor));
+        for (auto& c : name) { c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+        return name.find("facegendata\\facetint\\npcbuilder.esp") != std::string::npos;
     }
 
     bool ShowsPluginFace(RE::StaticFunctionTag*, RE::Actor* actor)
@@ -227,7 +285,7 @@ namespace NPCB::Looks
             wasOriginal = original[slot];
         }
         bool changedNow = false;
-        if (!flagged && before.valid) {
+        if (!flagged && before.valid && !ChildCombat::IsChildSlot(slot)) {
             auto* actor = ActorOf(slot);
             changedNow = actor && ChangedByOtherTool(before, wasOriginal, Read(actor));
         }
@@ -245,9 +303,13 @@ namespace NPCB::Looks
     void Save(SKSE::SerializationInterface* intfc)
     {
         // Main thread, while the game saves: compare each Actor Builder look known this session with the NPC now.
+        // 1.1.0 (review finding 5): an autosave in the middle of Actor Builder's own change, and a child Actor (the child
+        // race changes the head parts without a look of its own), are not another tool's work: not compared.
+        const auto applying = Appearance::ApplyingNow(); // copied first: never both locks at once
         int same = 0;
         std::string changed;
         for (int slot = 0; slot < 20; ++slot) {
+            if (applying[static_cast<std::size_t>(slot)] || ChildCombat::IsChildSlot(slot)) { continue; }
             Fingerprint before;
             bool wasOriginal = false;
             {

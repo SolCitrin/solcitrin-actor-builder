@@ -1,5 +1,6 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
+#include "ChildCombat.h" // 1.0.1-test7
 #include "FollowerRouter.h"
 #include "PrismaUI.h"
 #include "PrismaProtocol.h"
@@ -27,7 +28,6 @@
 #include "Looks.h"
 #include "Hotkey.h"
 #include "Settings.h"
-#include "SolCitrinInput.h"
 #include <Windows.h>
 #pragma warning(push, 0)
 #include <PrismaUI_API.h>
@@ -38,6 +38,7 @@
 #include <chrono>
 #include <format>
 #include <vector>
+#include "SolCitrinInput.h"
 
 namespace NPCB::Startup { void LogBridge(const char* message) noexcept; }
 
@@ -115,6 +116,8 @@ namespace NPCB::Prisma
                 ",\"npaInstalled\":" + (Looks::NpaInstalled() ? "true" : "false") +
                 // 0.7.88 front door: SeverActions present (the Follower window's chat hint names it only then).
                 ",\"severActions\":" + (FollowerRouter::SeverActionsInstalled() ? "true" : "false") +
+                // 1.1.0-test19 (item 130): OStim or SexLab installed: child voices only for child Actors.
+                ",\"adultScenes\":" + (Appearance::AdultScenesInstalled() ? "true" : "false") +
                 ",\"navKeys\":" + BugReport::NavKeysJson() + ",\"hiddenSpells\":" + BugReport::HiddenSpellsJson() + // 0.7.79 Hide spell
                 // 0.7.78 previous / next NPC keys (the menu reads them)
                 // 0.7.43 Copy NPC: the NPC last under the crosshair (or the console selection), null when none.
@@ -161,7 +164,11 @@ namespace NPCB::Prisma
                     ",\"canDeploy\":" + (available && roster.available && Protocol::CanMove(roster.states[i], false) ? "true" : "false") +
                     ",\"canRecall\":" + (available && roster.available && Protocol::CanMove(roster.states[i], true) ? "true" : "false") +
                     // 0.7.111: walks along on SkyrimNet's follow package (chat accompany) without being a follower.
-                    ",\"accompanying\":" + (FollowerRouter::Accompanying(static_cast<int>(i)) ? "true" : "false") + '}';
+                    ",\"accompanying\":" + (FollowerRouter::Accompanying(static_cast<int>(i)) ? "true" : "false") +
+                    // 1.0.1-test7: one of Actor Builder's child Actors (no marriage, no Lover) and its "Child can fight" switch.
+                    ",\"child\":" + (ChildCombat::IsChildSlot(static_cast<int>(i)) ? "true" : "false") +
+                    ",\"childVoice\":" + (Appearance::HasChildVoice(static_cast<int>(i)) ? "true" : "false") + // 1.1.0-test19: no marriage, no Lover either
+                    ",\"childFight\":" + (ChildCombat::CanFight(static_cast<int>(i)) ? "true" : "false") + '}';
             }
             data += "]}";
             // Pass data as an argument, never concatenate names into JS source.
@@ -170,6 +177,7 @@ namespace NPCB::Prisma
             OpenTiming::Mark(std::format("menu data sent ({} bytes, built in {} ms, handed to the page in {} ms)", data.size(), built, OpenTiming::ElapsedMs(publishStart) - built));
         }
 
+        void RefreshShift(); // 1.1.0, below
         struct CloseToken
         {
             std::uint64_t generation, session;
@@ -211,6 +219,7 @@ namespace NPCB::Prisma
             VoicePreview::Stop(); // 0.7.73: a voice sample never outlives the menu
             visible = false;
             closing = true;
+            RefreshShift(); // 1.1.0
             api->Unfocus(view);
             api->Hide(view);
             closingToken = {visibleGeneration, session, dispatch};
@@ -266,6 +275,11 @@ namespace NPCB::Prisma
                     return;
                 }
                 if (command.verb == "voicestop") { VoicePreview::Stop(); return; }
+                // 1.1.0-test19: is the sample still sounding? The Stop button goes back to Play sample when it ended.
+                if (command.verb == "voicestate") {
+                    api->InteropCall(view, "npcbVoiceState", VoicePreview::Playing() ? "1" : "0");
+                    return;
+                }
                 // 0.7.29: class window data, read-only like spell costs.
                 if (command.verb == "classinfo") {
                     api->InteropCall(view, "npcbClassInfo", Appearance::ClassInfoJson(command.slot).c_str());
@@ -431,6 +445,18 @@ namespace NPCB::Prisma
                     return;
                 }
                 // 0.7.101: the NPC page's Remove the vampire face switch, kept until the menu closes (the head is rebuilt then).
+                // 1.0.1-test7 child Actors: "Child can fight" (Follower page), kept in the co-save; applies at once.
+                if (command.verb == "childfight") {
+                    if ((command.text != "0" && command.text != "1") || !ChildCombat::IsChildSlot(command.slot)) {
+                        Say("Only Actor Builder's child Actors have \"Child can fight\". Nothing changed.");
+                    } else {
+                        ChildCombat::SetCanFight(command.slot, command.text == "1");
+                        Say(command.text == "1" ? "Child can fight: on. This child Actor fights instead of fleeing." :
+                            "Child can fight: off. This child Actor flees from fights like other children.");
+                    }
+                    Publish();
+                    return;
+                }
                 if (command.verb == "vampireface") {
                     Say(command.text != "0" && command.text != "1" ? "Vampire face request was malformed. Nothing changed." :
                         Appearance::QueueVampireFace(command.slot, command.text == "1"));
@@ -563,6 +589,7 @@ namespace NPCB::Prisma
             visibleGeneration = Startup::generation.load();
             visible = true;
             ownsMenu.store(true);
+            RefreshShift(); // 1.1.0
             focusDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
             notice.clear();
             crashNotice = BugReport::TakeCrashNotice();
@@ -618,6 +645,28 @@ namespace NPCB::Prisma
             const int bit = code == 0x2A ? 1 : code == 0x36 ? 2 : 0;
             if (!bit) { return; }
             if (key->IsPressed()) { shiftEvents.fetch_or(bit); } else { shiftEvents.fetch_and(~bit); }
+        }
+        // 1.1.0 (review finding 8): a Shift release the game never saw (Alt+Tab, the menu opening or closing) left Shift
+        // "held", so a plain key counted as Shift + key. At those moments the note is set to what Windows sees now; the
+        // events go on from there, so Shift with a number-pad key still works.
+        void RefreshShift()
+        {
+            auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+            shiftEvents.store((down(VK_LSHIFT) ? 1 : 0) | (down(VK_RSHIFT) ? 2 : 0));
+        }
+        // Every input frame: the game window lost or got the focus, or no frame ran for a second (the game stops while
+        // it is in the background).
+        void WatchFocus()
+        {
+            static bool hadFocus = true;
+            static auto last = std::chrono::steady_clock::now();
+            DWORD process = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &process);
+            const bool focus = process == GetCurrentProcessId();
+            const auto now = std::chrono::steady_clock::now();
+            if (focus != hadFocus || now - last > std::chrono::seconds(1)) { RefreshShift(); }
+            hadFocus = focus;
+            last = now;
         }
         class EscapeInput final : public RE::BSTEventSink<RE::InputEvent*>
         {
@@ -685,8 +734,9 @@ namespace NPCB::Prisma
         // still gets every key: PrismaUI hands it typing through its window hook, not through the game's input events.
         // Same method as the user's Quest Search Overlay (tested in full LoreRim): wrap the call where
         // BSInputDeviceManager hands each frame's input events to every listener (RELOCATION_ID(67315, 68617) + 0x7B,
-        // the call Wheeler, SKSE Menu Framework and others hook). 1.0.1: installed at kInputLoaded (see InstallInputHook);
-        // Wheeler and SKSE Menu Framework hook at plugin load, so this still wraps theirs and runs first. Actor Builder's own key handling (Esc, the Options hotkey box, Shift) reads the whole list before the
+        // the call Wheeler, SKSE Menu Framework and others hook). 1.0.2-test13: installed at kInputLoaded (see
+        // InstallInputHook); Wheeler and SKSE Menu Framework hook at plugin load, so this still wraps theirs and runs
+        // first. Actor Builder's own key handling (Esc, the Options hotkey box, Shift) reads the whole list before the
         // keyboard events are taken out; mouse and controller events pass (PrismaUI's cursor uses the mouse events). ----
         std::atomic<std::uint32_t> keysKept{0};
         std::atomic<bool> firstKeptLogged{false};
@@ -720,8 +770,8 @@ namespace NPCB::Prisma
             }
         }
 
-        // 1.0.1 (shared input rule R2): from kInputLoaded until the end of Actor Builder's kDataLoaded work the hook hands
-        // every event on untouched; OpenInputGate() opens it.
+        // 1.0.2-test13 (shared input rule R2): from kInputLoaded until the end of Actor Builder's kDataLoaded work the
+        // hook hands every event on untouched; OpenInputGate() opens it.
         SolCitrinInput::Gate inputGate;
 
         struct DispatchInputEvent
@@ -729,6 +779,13 @@ namespace NPCB::Prisma
             static void thunk(RE::BSTEventSource<RE::InputEvent*>* dispatcher, RE::InputEvent** events)
             {
                 if (!inputGate.IsOpen()) { func(dispatcher, events); return; }
+                if (Settings::frameworkCapture.load() && !Startup::PageOnScreen()) {
+                    // 1.1.0 (review finding 2): the page is gone (another mod's page, the Open button): stop waiting, so
+                    // the next key typed somewhere else never becomes the hotkey.
+                    Settings::frameworkCapture.store(false);
+                    Startup::LogBridge("SKSE Menu Framework page: no longer on screen, so it stopped waiting for a hotkey. Hotkey unchanged.");
+                }
+                WatchFocus();
                 if (events && *events && Settings::frameworkCapture.load()) { FrameworkCapture(events); }
                 if (events && *events && ownsMenu.load()) {
                     escapeInput.ProcessEvent(events, nullptr); // our own handling sees every key first
@@ -765,11 +822,11 @@ namespace NPCB::Prisma
                 target.address() - REL::Module::get().base(), opcode).c_str());
             return;
         }
-        // 1.0.1 (launch crash EXCEPTION_BREAKPOINT just below SkyrimSE+CD8FBB): until 1.0.0 this hook was written at
-        // kDataLoaded, while the game's input thread may already run this call, and SKSE's write_call is not atomic.
-        // Now (shared input rules R1, R2, R5): written at kInputLoaded, before the main menu and before input runs, with
-        // the shared SolCitrinInput::WriteCall5 (previous target stored first, then one atomic store). "Hook last to run
-        // first" (0.7.78) was never needed: Wheeler and SKSE Menu Framework hook at plugin load, so a hook written at
+        // 1.0.1-test12 (item 119, vanilla test launch crash 2026-12-10, EXCEPTION_BREAKPOINT near this site) wrote this hook at
+        // kDataLoaded with its own atomic store. 1.0.2-test13 (item 120, shared input rules R1, R2, R5; same as public
+        // 1.0.1): written at kInputLoaded, before the main menu and before input runs, with the shared
+        // SolCitrinInput::WriteCall5 (previous target stored first, then one atomic store). "Hook last to run first"
+        // (0.7.78) was never needed: Wheeler and SKSE Menu Framework hook at plugin load, so a hook written at
         // kInputLoaded still wraps theirs and runs first (Q with the menu open does not reach Wheeler). Until
         // OpenInputGate() the thunk only hands events on.
         const auto site = target.address();
@@ -845,6 +902,7 @@ namespace NPCB::Prisma
         // Official framework window flag: do not synthesize keystrokes or change binds.
         if (auto* main = SKSEMenuFramework::GetMainWindow()) {
             main->IsOpen.store(false);
+            Settings::frameworkCapture.store(false); // 1.1.0 (review finding 2)
             Startup::LogBridge("Prisma handoff requested: framework flag closed; awaiting after-render.");
             OpenTiming::Start("menu requested (hotkey)");
             return true;
@@ -944,4 +1002,5 @@ namespace NPCB::Prisma
             if (api && view) { api->Unfocus(view); api->Hide(view); }
         });
     }
+
 }

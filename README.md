@@ -17,13 +17,15 @@ CK followers and swapped them all to Actor Builder.
 - **One menu for all 20 Actors:** a roster, then one page per Actor. Opens from the SKSE Menu Framework window or a
   hotkey (Settings > Keys).
 - **Race:** change an Actor's race. When only the vampire race changes, the Actor keeps its current face.
+- **Child Actors:** turn an Actor into a Nord, Imperial, Redguard or Breton child, with a child's size, face, hair and clothes. Make it an adult again and it gets its own race and face back. Children can follow you, and you choose whether they fight or run away.
+- **Child voices:** the game's two child voices are in the voice list, for children and adults.
 - **Presets:** save an Actor as a preset, or capture another NPC you are looking at (Copy NPC), and load it onto an
   Actor. Loading copies the name, race, voice, class, combat style, spells and settings; not the face and not the
   outfit.
 - **Name, voice** (with a short sample to listen to), **class, combat style and spells.** An Actor's level follows
   yours; its health, magicka, stamina and skills grow with that level by its class.
 - **Behaviour** (aggression, confidence and more) and **relationship** with you; Actors can be recruitable and
-  marriageable.
+  marriageable. Children cannot be married for obvious reasons.
 - **Follower orders** from the menu or in dialogue: Recruit, Wait here, Follow me, Dismiss. They go through Simple
   Follower Framework when it is installed, otherwise through Skyrim's own follower system.
 - **Group edit:** change several Actors at once.
@@ -45,6 +47,7 @@ More is planned, and requests are welcome (open an issue).
 - 20 Actors. More can be added if players really need them.
 - An Actor's inventory is not kept through Revive or Reset.
 - No werewolf or Vampire Lord forms for Actors.
+- Child Actors: no elf, orc, beast or vampire children, and presets can't be loaded onto a child yet.
 - Spells from spell tomes only. Regular NPC spells are one of the first things to be worked on.
 - No rebalance of Requiem's NPC stats.
 - No dialogue or personality of its own: SkyrimNet is recommended for that. Not tested with other AI chat mods.
@@ -60,7 +63,7 @@ More is planned, and requests are welcome (open an issue).
 ## Recommended companion mods
 - **SkyrimNet:** gives your Actors their own dialogue, personality and memories through AI. Actor Builder was built
   to be used with it.
-- **NPC Preset Applier:** gives an Actor a new face from a RaceMenu preset.
+- **NPC Preset Applier:** gives an Actor a new face from a RaceMenu preset. If your actors ever look strange, wrong shape, wrong skin color, check to make sure you've removed an NPA preset then try changing them again.
 
 **My mods**
 - **Quest Search and Notification Overlay (QSNO):**
@@ -71,15 +74,17 @@ More is planned, and requests are welcome (open an issue).
 - **Requiem** - With Requiem Auto NPC Patcher installed and its Synthesis patch generated, Actors can get the perks
   and abilities Requiem gives their class and race (Settings > Lists > Requiem perks for Actors). Without it, that
   option does nothing. Tested with Requiem 5.4.5. Current version support planned in future updates.
-- **Simple Follower Framework** - Recruiting and dismissing Actors goes through it, its extra follower slots included;
+- **Simple Follower Framework** - Recruiting and dismissing Actors can go through it, its extra follower slots included;
   without it, Skyrim's own follower system is used. Tested with 1.4.1.1. Unknown how it interacts with other
   follower frameworks.
 - **SeverActions** - Actor followers work with its follower tracking. Tested in LoreRim's setup.
-- **NPC Preset Applier** - Reset's confirmation mentions its own Revert option. Tested with 3.1.1. Highly recommend
+- **NPC Preset Applier** - Reset's confirmation mentions its own Revert option. Before you turn an Actor with an NPA preset into a child, revert that preset in NPA, or the child gets the preset's size and body. Tested with 3.1.1. Highly recommend
   this mod so you can give your actors new looks.
 - **powerofthree's Tweaks** - Works with "Cast Added Spells on Load" switched on or off (both tested). I
   disabled the setting because it caused crashes in my game. I found no significant reason to keep it turned on, but the
   Lorerim mod pack author says not to touch it.
+- **Mods that change Skyrim's children** (RS Children Overhaul, Simple Children) - Actor Builder's child Actors take that mod's look: head, hair and skin. Without such a mod they have the game's own child look. Nothing from those mods is included.
+- **OStim and SexLab** - While either is installed, child voices can only be given to child Actors, not to adults. There is no setting to change that.
 - Two plugins: `NPCBuilder.esp` and `NPCBBackstageCell.esp`. Both need only Skyrim.esm. They are full plugins (not
   ESL flagged) and use two load order slots.
 - **Lorerim** - I primarily play in Lorerim, so this has been tested and made compatible with Lorerim for my own use.
@@ -95,6 +100,8 @@ Framework window and choose Actor Builder. A message top left says it is setting
 
 Settings and presets are kept in `SKSE/Plugins/NPCB/` (with Mod Organizer 2: the overwrite folder) and apply to every
 save.
+
+**Updating:** Install over 1.0.2, 1.0.1 or 1.0.0 with your mod manager; existing saves keep working. Going back to an older version? Turn child Actors into adults first, then save.
 
 ## Safe uninstall
 Actor Builder can be removed mid-playthrough if you prepare the save first. Never remove it while an Actor is your
@@ -134,7 +141,7 @@ Windows, Visual Studio 2022 (C++ desktop workload), Python 3 and Microsoft Edge 
 | `deps\skse\PluginAPI.h` | from [ianpatt/skse64](https://github.com/ianpatt/skse64) (`skse64/PluginAPI.h`, commit 25b7235) |
 | `deps\framework\SKSEMenuFramework.h` | from [QTR-Modding/SKSE-Menu-Framework-3-API](https://github.com/QTR-Modding/SKSE-Menu-Framework-3-API) (commit 1dcb701) |
 | `deps\prisma\PrismaUI_API.h` | from [PrismaUI-SKSE/framework](https://github.com/PrismaUI-SKSE/framework) (`src/PrismaUI_API.h`, commit 8594d77) |
-| `deps\starters\` | the 20 starter looks: `python -I tools/beast_starters/gen_starters.py deps/starters <Skyrim.esm> "<Skyrim - Textures0.bsa>"` |
+| `deps\starters\` | the 28 starter looks: `python -I tools/beast_starters/gen_starters.py deps/starters <Skyrim.esm> "<Skyrim - Textures0.bsa>"` |
 
 Then run `powershell -ExecutionPolicy Bypass -File tools\Build.ps1`. It builds `NPCBMenu.dll`, runs the native tests
 and stages the DLL, the menu (`src/PrismaMenu`) and the starter looks in `build\menu-package\`.
@@ -149,7 +156,7 @@ with the script sources of Skyrim, SKSE64 and RaceMenu on the import path. `pyth
 **The plugins.** `NPCBuilder.esp` (with `Seq/NPCBuilder.seq` and the Actors' FaceGen files) and `NPCBBackstageCell.esp`
 are not kept here: take them from the release download (edit them in xEdit or the Creation Kit) and put them in
 `build\plugin-inputs\` as `tools/package_release.py` lists. `python -I tools/package_release.py` then builds the
-release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.0.2/`.
+release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.1.0/`.
 
 ## Repository layout
 | Path | What |
@@ -160,12 +167,13 @@ release zip from `build\`, `src/SkyrimNetIntegration` and `packaging/1.0.2/`.
 | `src/SkyrimNetIntegration/` | the two SkyrimNet backstage filters |
 | `tests/prisma-browser.html` | the menu's browser tests |
 | `tools/` | build, test, starter-look, .pex header and packaging scripts |
-| `packaging/1.0.2/` | the download's README.txt, licence and third-party notices |
+| `packaging/1.1.0/` | the download's README.txt, licence and third-party notices |
 
 The source keeps its first working name in places (NPC Builder, `NPCB`), for example the DLL, the plugins and the
 settings folder, so that saves and settings carry over.
 
 ## Changelog
+- **1.1.0:** child Actors (Nord, Imperial, Redguard, Breton), child voices, and a menu that works at the mouse. Deploy and Move to player work during combat. Fixes: the SkyrimNet backstage filters load, no more floating Actors after a load, deleting a preset right after renaming it, and the first action after closing the menu.
 - **1.0.2:** fixes a crash before the main menu. It happened when a RaceMenu preset, or a file directly in the Data folder, had a name with letters from another alphabet or a symbol like a star.
 - **1.0.1:** fixes a rare crash at launch / on the main menu caused by how the menu's key hook was installed.
 - **1.0.0:** first release.
@@ -191,5 +199,10 @@ DirectXTK (MIT), the Prisma UI API header (its own licence), the SKSE Menu Frame
 - Thanks to Alex Beals for his
   [write-up](https://blog.alexbeals.com/posts/how-skyrims-npc-skill-leveling-works) explaining how Skyrim calculates
   NPC skills and stats from their class (no code of his was used).
+- powerofthree, for Slayable Offspring and Savage Offspring (both open source). The code that lets child Actors be hurt and fight is adapted from them, and only touches Actor Builder's own children.
 - phenderix, for PROTEUS, where this mod started. No PROTEUS file, record or code ships with Actor Builder.
 - The spdlog, rapidcsv and DirectXTK authors.
+
+## User appreciation
+- Aetheriumdovakiin - suggested child Actors (1.1.0)
+- trebot - reported a crash before the main menu (1.0.2)

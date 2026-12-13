@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 #include "RaceTable.h"
 
@@ -36,6 +37,7 @@ namespace NPCB::LookRestore
         bool deadOrDisabled = false;
         bool applying = false;
         bool raceMatches = false;
+        bool lookFits = true;    // 1.1.0-test16: LookFits() below (a child's head only on a child race, and the other way round)
         bool keptByOther = false;
         bool hasFace = false;
         bool force = false;      // the first restore of this NPC after a load: a head existing does not prove the look
@@ -43,6 +45,7 @@ namespace NPCB::LookRestore
         bool externalHeads = false;
         bool legacyLook = false;      // 0.7.92 (S2): the assignment is one of the 20 legacy looks (NPCB_Legacy_NN)
         bool showsPluginFace = false; // 0.7.92 (S2): the NPC shows NPCBuilder.esp's own (new) starting face right now
+        bool tintMissing = false;     // 1.0.1-test10 (item 116): the built face has no tint texture (renders black)
     };
 
     inline Outcome Decide(const Inputs& in) noexcept
@@ -51,13 +54,17 @@ namespace NPCB::LookRestore
         if (!in.hasAssignment) { return Outcome::NoAssignment; }
         if (!in.loaded3D || in.deadOrDisabled) { return Outcome::Deferred; }
         if (in.applying) { return Outcome::Applying; }
-        if (!in.raceMatches) { return Outcome::RaceDiffers; }
+        if (!in.raceMatches || !in.lookFits) { return Outcome::RaceDiffers; }
         if (in.keptByOther) { return Outcome::KeptByOther; }
         // 0.7.92 (S2, user choice W1): in a save made before the Actors had their own starting faces, the adopted old
         // face is put back only while the NPC shows the plugin's new face (or no face). Any other face is another tool's
         // look (NPA, RaceMenu, a console command): saves older than 0.7.81 have no "changed by another tool" mark, and
         // re-applying would repeat the 0.7.80 NPA bug.
-        if (in.legacyLook && in.force && in.hasFace && !in.showsPluginFace) { return Outcome::OtherLook; }
+        // 1.0.1-test10 (item 116, user test9 A2, black faces on F9 and M1): once a base NPC is changed (a class, a race,
+        // a look) the save keeps its head parts and sliders, so after a load it shows Actor Builder's own legacy look
+        // again, but without its tint texture: a black face that W1 took for another tool's look. A face without a tint
+        // is never a usable look (every tool's look carries one), so the legacy look is put back.
+        if (in.legacyLook && in.force && in.hasFace && !in.showsPluginFace && !in.tintMissing) { return Outcome::OtherLook; }
         if (in.hasFace && !in.force) { return Outcome::FacePresent; }
         if (!in.presetExists || in.externalHeads) { return Outcome::SnapshotMissing; }
         return Outcome::Apply;
@@ -108,6 +115,40 @@ namespace NPCB::LookRestore
     // and lets the controller's own Papyrus restore decide (it reads the arrays itself). "No snapshots" is then never
     // concluded from an unclear answer.
     inline bool AskControllerInstead(const Inputs& in) noexcept { return !in.ready && in.hasAssignment; }
+
+    // ---- The race starters shipped with Actor Builder (read-only presets NPCB_Start_...): 0.7.9 one per playable race and
+    // sex (20), 1.1.0-test16 one per child race and sex (8). Papyrus may hand a key back in another letter case, so each
+    // lookup compares without case and gives the canonical spelling ("" = not one of them). ----
+    inline std::string AdultStarter(const std::string& key)
+    {
+        for (const auto& row : RaceTable::rows) {
+            for (const char* sex : {"Male", "Female"}) {
+                const auto known = "NPCB_Start_" + std::string(row.key) + sex;
+                if (SameText(key, known.c_str())) { return known; }
+            }
+        }
+        return {};
+    }
+    inline std::string ChildStarter(const std::string& key)
+    {
+        for (const auto& child : RaceTable::childRaces) {
+            for (const char* sex : {"Male", "Female"}) {
+                const auto known = "NPCB_Start_" + std::string(child.first) + "Child" + sex;
+                if (SameText(key, known.c_str())) { return known; }
+            }
+        }
+        return {};
+    }
+    inline std::string Starter(const std::string& key)
+    {
+        const auto adult = AdultStarter(key);
+        return adult.empty() ? ChildStarter(key) : adult;
+    }
+
+    // ---- 1.1.0-test16, the rule for child Actors (user 2026-12-11): a child wears its race's child starter, its own adult
+    // look stays stored untouched, and nothing that is worn while it is a child ever becomes that stored look. ----
+    // May this look be put on an Actor on this kind of race?
+    inline bool LookFits(bool childRace, const std::string& key) { return childRace == !ChildStarter(key).empty(); }
 
     // 0.7.92 (S2): the 20 local legacy looks, NPCB_Legacy_01 .. NPCB_Legacy_20 (slot 0..19): each Actor's face before
     // Actor Builder gave them their own starting faces, generated on the user's PC (mod "NPCB Local - Legacy Looks").
@@ -254,6 +295,35 @@ namespace NPCB::LookRestore
         plugin = text.substr(0, bar);
         local = value;
         return true;
+    }
+
+    // 1.1.0-test16: does a preset hold the game's child face, child mouth or child eyes? Children of every people share these
+    // three records (Skyrim.esm MaleHeadChild, ChildMouth, ChildEyes); no adult look carries one.
+    inline bool HoldsChildHead(const std::string& jslot)
+    {
+        for (const auto& id : PresetHeadPartIds(jslot)) {
+            std::string plugin;
+            std::uint32_t local = 0;
+            if (SplitFormIdentifier(id, plugin, local) && SameText(plugin, "Skyrim.esm") &&
+                (local == 0x051401 || local == 0x0511CA || local == 0x0511CB)) { return true; }
+        }
+        return false;
+    }
+    // May this face snapshot become an Actor's own stored look? Never while the Actor is on a child race, and never a child's
+    // head (an adult whose own look could not be loaded back would otherwise get the child's head for good).
+    inline bool MayKeepLook(bool childRace, const std::string& jslot) { return !childRace && !HoldsChildHead(jslot); }
+
+    // 1.1.0-test19 (item 133): Actor Builder's own copies of the vanilla child hair and hairline records (NPCBuilder.esp
+    // 001520-00152A). Other mods (RS Children Overhaul) change the vanilla ones to hair for their own child head. A child in
+    // an older save still has the vanilla records on it: they are swapped for the copies. Skyrim.esm local FormID -> NPCBuilder.esp
+    // local FormID, 0 = not one of them.
+    inline constexpr std::uint32_t OwnChildHair(std::uint32_t skyrimLocalID) noexcept
+    {
+        constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 11> copies{{
+            {0x01C22E, 0x1520}, {0x01C290, 0x1521}, {0x01C298, 0x1522}, {0x01C4CC, 0x1523}, {0x01C558, 0x1524}, {0x01C559, 0x1525},
+            {0x01C231, 0x1526}, {0x01C252, 0x1527}, {0x01C3E2, 0x1528}, {0x01C52C, 0x1529}, {0x01C52D, 0x152A}}};
+        for (const auto& [vanilla, own] : copies) { if (vanilla == skyrimLocalID) { return own; } }
+        return 0;
     }
 
     // 0.7.97: rewrite head part entry number `index` (0-based, list order) to another part: decimal runtime FormID and

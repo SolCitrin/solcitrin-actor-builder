@@ -46,7 +46,7 @@ namespace NPCB::Behaviour
     }
     // 0.7.36 (user decision 2026-11-09, option B): a save that changed an NPCB base while the OLD plugin
     // (<= 0.3.24) made it essential keeps that flag: the save stores the base's whole ACBS block and it wins over
-    // the plugin record on every load (ReSaver read of a test save, 2026-11-09). NPCB clears it only
+    // the plugin record on every load (ReSaver read of the vanilla test setup Save19, 2026-11-09). NPCB clears it only
     // for a Mortal / Protected choice or a Reset, and only when it is NPCB's own leftover.
     // -1 cannot tell (not an NPCB actor, plugin values not recorded), 0 no leftover, 1 leftover to clear.
     inline int LeftoverEssentialVerdict(bool npcbSlot, bool recorded, bool baseEssential, bool recordEssential, bool sffFollower)

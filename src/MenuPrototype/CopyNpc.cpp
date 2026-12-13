@@ -6,8 +6,10 @@
 #include "ClassCatalog.h"
 #include "CombatStyleCatalog.h"
 #include "VoiceCatalog.h"
+#include "ExtraRecords.h"
 #include "PrismaProtocol.h"
 #include "Presets.h"
+#include "AppearancePersistence.h"
 #include "PresetsGame.h"
 #include "Spells.h"
 #include "RaceTable.h"
@@ -192,7 +194,7 @@ namespace NPCB::CopyNpc
                 r.rows.push_back({"Race", raceName, 1, "", 0});
             }
 
-            // Voice: catalog voice of the same sex, else the nearest generic (same sex, then race), red note.
+            // Voice: catalog voice of the same sex, else its own (1.0.1), else the nearest generic (same sex, then race), red note.
             // The voice field itself (as the rest of NPCB reads it): GetObjectVoiceType() returned a garbage pointer on a
             // levelled bandit base and the editor-ID call on it crashed (0.7.43 crash 2026-11-10).
             auto* voice = base->voiceType;
@@ -200,14 +202,26 @@ namespace NPCB::CopyNpc
             for (const auto& e : Voices::catalog) {
                 if (voice && data && e.female == female && data->LookupForm<RE::BGSVoiceType>(e.formID, e.plugin) == voice) { voiceEntry = &e; break; }
             }
-            if (voiceEntry) {
+            // 1.0.1 (user 2026-12-09, "always copy them, and always load them"): any other adult humanoid voice of the
+            // same sex is copied as itself (an ExtraKey, as the voice page's "Show all voices" uses), switch on or off.
+            const Extras::Entry* voiceExtra = voice && !voiceEntry && Extras::VoiceAllowed(voice) ? Extras::Find(voice) : nullptr;
+            if (voiceExtra && (voiceExtra->female != female || voiceExtra->key.empty())) { voiceExtra = nullptr; }
+            // 1.1.0-test19 (item 130): some adults have a child's voice; not copied where adults cannot have one.
+            const bool childRefused = voiceEntry && Voices::IsChildKey(voiceEntry->key) && Appearance::AdultScenesInstalled();
+            if (voiceEntry && !childRefused) {
                 p.voice = std::string(voiceEntry->key);
                 r.rows.push_back({"Voice", p.voice, 1, "", 0});
+            } else if (voiceExtra) {
+                p.voice = voiceExtra->key;
+                r.rows.push_back({"Voice", voiceExtra->label, 1, "", 0});
             } else {
                 p.voice = std::string(FallbackVoice(RaceTable::KeyOf(RaceTable::NormalOf(RaceTable::RaceOf(p.race))), female));
                 const char* editor = voice ? voice->GetFormEditorID() : nullptr;
                 const std::string named = editor && *editor ? editor : FormText(voice);
-                r.rows.push_back({"Voice", p.voice, 1, "Unique voice (" + named + "): not copied, " + p.voice + " picked instead.", 2});
+                if (childRefused) {
+                    r.rows.push_back({"Voice", p.voice, 1, "Child voice (" + std::string(voiceEntry->key) + "): not copied, " + p.voice +
+                        " picked instead. Child voices are not available for adults while OStim or SexLab is installed.", 2});
+                } else { r.rows.push_back({"Voice", p.voice, 1, "Unique voice (" + named + "): not copied, " + p.voice + " picked instead.", 2}); }
             }
 
             // Class: the listed one, else the nearest by skill and attribute weights (user 2026-11-10).
@@ -219,8 +233,13 @@ namespace NPCB::CopyNpc
                 for (const auto& e : Classes::catalog) {
                     if (data && data->LookupForm<RE::TESClass>(e.formID, "Skyrim.esm") == cls) { exact = &e; break; }
                 }
+                const Extras::Entry* clsExtra = exact ? nullptr : Extras::Find(cls); // 1.0.1: copied as itself
+                if (clsExtra && clsExtra->key.empty()) { clsExtra = nullptr; }
                 if (exact) {
                     p.cls = std::string(exact->key);
+                    r.rows.push_back({"Class", className, 1, "", 0});
+                } else if (clsExtra) {
+                    p.cls = clsExtra->key;
                     r.rows.push_back({"Class", className, 1, "", 0});
                 } else {
                     std::array<std::uint8_t, 18> skills{};
@@ -263,9 +282,14 @@ namespace NPCB::CopyNpc
                     entries.push_back(&e);
                     candidates.push_back(numbers(form));
                 }
+                const Extras::Entry* styleExtra = exact ? nullptr : Extras::Find(style); // 1.0.1: copied as itself
+                if (styleExtra && styleExtra->key.empty()) { styleExtra = nullptr; }
                 if (exact) {
                     p.style = std::string(exact->key);
                     r.rows.push_back({"Combat style", p.style, 1, "", 0});
+                } else if (styleExtra) {
+                    p.style = styleExtra->key;
+                    r.rows.push_back({"Combat style", styleExtra->label, 1, "", 0});
                 } else if (!entries.empty()) {
                     p.style = std::string(entries[NearestStyle(numbers(style), candidates, passiveOnly)]->key);
                     r.rows.push_back({"Combat style", "own style (" + FormText(style) + ")", 1,
@@ -300,8 +324,11 @@ namespace NPCB::CopyNpc
                     }
                 }
             }
+            const bool childVoice = Voices::IsChildKey(p.voice); // 1.1.0-test19: no marriage, no Lover
+            const bool wasLover = childVoice && p.rank > 3;
+            if (wasLover) { p.rank = 3; }
             static constexpr const char* ranks[]{"Archnemesis", "Enemy", "Foe", "Rival", "Acquaintance", "Friend", "Confidant", "Ally", "Lover"};
-            r.rows.push_back({"Relationship with you", ranks[p.rank + 4], 1, "", 0});
+            r.rows.push_back({"Relationship with you", ranks[p.rank + 4], 1, wasLover ? "Lover is not available with a child voice: Ally instead." : "", wasLover ? 2 : 0});
 
             // Follower / marriage eligibility from the vanilla factions, stored as yes/no (never the faction).
             auto* potentialFollower = data ? data->LookupForm<RE::TESFaction>(0x5C84D, "Skyrim.esm") : nullptr;
@@ -309,9 +336,9 @@ namespace NPCB::CopyNpc
             auto* potentialMarriage = data ? data->LookupForm<RE::TESFaction>(0x19809, "Skyrim.esm") : nullptr;
             p.follower = (potentialFollower && actor->IsInFaction(potentialFollower)) ||
                 (currentFollower && actor->IsInFaction(currentFollower) && actor->GetFactionRank(currentFollower, false) >= 0);
-            p.marriage = potentialMarriage && actor->IsInFaction(potentialMarriage);
+            p.marriage = !childVoice && potentialMarriage && actor->IsInFaction(potentialMarriage);
             r.rows.push_back({"Can be recruited", p.follower ? "Yes" : "No", 1, "", 0});
-            r.rows.push_back({"Can be married", p.marriage ? "Yes" : "No", 1, "", 0});
+            r.rows.push_back({"Can be married", p.marriage ? "Yes" : "No", 1, childVoice ? "Not available with a child voice." : "", 0});
 
             // Spells: base list + added in game. Spells matching a tome spell (same spell or same name) are copied.
             std::vector<RE::SpellItem*> all;

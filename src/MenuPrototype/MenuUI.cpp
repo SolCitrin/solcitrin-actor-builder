@@ -108,6 +108,8 @@ namespace NPCB::Menu
         Startup::pageSeen.store(true);
         active.text(Startup::Description(), nullptr);
 #ifndef NPCB_MENU_TESTING
+        // 1.1.0 (review finding 2): "Set hotkey" waits only while this page is on screen; coming back starts afresh.
+        if (Startup::PageDrawn()) { Settings::frameworkCapture.store(false); }
         if (Prisma::Active()) {
             active.text("The Actor Builder menu is closing. Wait for input to return before using this page.", nullptr);
             return;

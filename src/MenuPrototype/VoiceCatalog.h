@@ -4,11 +4,12 @@
 #include <string_view>
 #include "ExtraKey.h"
 
-// 0.7.11: generic adult voice types the menu may assign (no unique, child or
+// 0.7.11: generic adult voice types the menu may assign (no unique or
 // creature voices). Form IDs and the Female flag come from the installed
 // Skyrim.esm / Dawnguard.esm / Dragonborn.esm (read-only inspection,
 // docs/PLAN-076-VOICES.md). Group: 0 = vanilla follower list VoicesFollowerAll,
-// 1 = follower lines from Missing Follower Dialogue Edit, 2 = none confirmed.
+// 1 = follower lines from Missing Follower Dialogue Edit, 2 = none confirmed,
+// 3 = the two child voices (1.1.0-test19, for adults and children; ChildVoices.h has the rules).
 // Keep in sync with VOICES in src/PrismaMenu/menu.js (tools/test_voice_catalog.py).
 namespace NPCB::Voices
 {
@@ -21,7 +22,7 @@ namespace NPCB::Voices
         int group;
     };
 
-    inline constexpr std::array<Entry, 47> catalog{{
+    inline constexpr std::array<Entry, 49> catalog{{
         {"MaleArgonian", "Skyrim.esm", 0x013AEE, false, 0},
         {"MaleBrute", "Skyrim.esm", 0x013ADA, false, 0},
         {"MaleDarkElf", "Skyrim.esm", 0x013AF2, false, 0},
@@ -69,6 +70,8 @@ namespace NPCB::Voices
         {"DLC2FemaleDarkElfCommoner", "Dragonborn.esm", 0x0247E5, true, 1},
         {"FemaleSoldier", "Skyrim.esm", 0x01B560, true, 2},
         {"DLC1FemaleVampire", "Dawnguard.esm", 0x0176F8, true, 2},
+        {"MaleChild", "Skyrim.esm", 0x013AE8, false, 3},
+        {"FemaleChild", "Skyrim.esm", 0x013AE9, true, 3},
     }};
 
     // "Original" = the voice NPCBuilder.esp gave this NPC (recorded at data load).
@@ -83,6 +86,8 @@ namespace NPCB::Voices
         }
         return nullptr;
     }
+    // 1.1.0-test19: a menu key of one of the two child voices.
+    inline bool IsChildKey(std::string_view key) { const auto* e = Find(key); return e && e->group == 3; }
     // 0.7.68: or a load-order record key (ExtraKey.h); the DLL checks the record exists when it resolves the key.
     inline bool Valid(std::string_view key) { return key == original || Find(key) != nullptr || ExtraKey::Valid(key); }
 }

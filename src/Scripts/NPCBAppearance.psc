@@ -6,6 +6,11 @@ Scriptname NPCBAppearance Hidden
 VoiceType Function ResolveVoice(String key, Actor npc) Global Native
 VoiceType Function OriginalVoice(Actor npc) Global Native
 String Function VoiceName(VoiceType voice) Global Native
+; 1.1.0-test19 child voices (menu ChildVoices.h). IsChildVoice: the game's MaleChild / FemaleChild, by record.
+; ChildVoiceRefusal: why this NPCB actor cannot have that voice, in one sentence, or "" (OStim or SexLab installed and not
+; on a child race; your spouse; a wedding being arranged). Every way to give a voice asks it.
+Bool Function IsChildVoice(VoiceType voice) Global Native
+String Function ChildVoiceRefusal(Actor npc, VoiceType voice) Global Native
 
 ; 0.7.14 combat styles, same pattern. ResolveCombatStyle: catalog key (or "Original") ->
 ; CombatStyle, None when unknown. OriginalCombatStyle: the style NPCBuilder.esp gave the NPC.

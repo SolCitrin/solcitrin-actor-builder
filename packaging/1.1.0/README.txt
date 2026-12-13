@@ -1,4 +1,4 @@
-SolCitrin Actor Builder 1.0.2
+SolCitrin Actor Builder 1.1.0
 =============================
 
 Description
@@ -12,11 +12,16 @@ Main features
 -------------
 - One menu for all 20 Actors: a roster, then one page per Actor.
 - Race: change an Actor's race (keep the current face when only the vampire race changes).
+- Child Actors: turn an Actor into a Nord, Imperial, Redguard or Breton child, with a child's size, face, hair and
+  clothes, and back into the adult it was. Children can follow you; "Child can fight" on the Follower page decides
+  whether they fight or run away.
+- Child voices: the game's two child voices, for children and adults.
 - Presets: save an Actor as a preset, or capture another NPC you are looking at (Copy NPC), and load it onto an Actor.
   Loading copies the name, race, voice, class, combat style, spells and settings; not the face and not the outfit.
 - Name, voice (with a short sample to listen to), class, combat style and spells. An Actor's level follows yours; its
   health, magicka, stamina and skills grow with that level by its class.
 - Behaviour (aggression, confidence and more) and relationship with you; Actors can be recruitable and marriageable.
+  Children cannot be married for obvious reasons.
 - Follower orders from the menu or in dialogue: Recruit, Wait here, Follow me, Dismiss.
 - Group edit: change several Actors at once.
 - Backstage room: the Backstage Access power takes you there and back. Send Actors out, recall them, move one to you.
@@ -41,12 +46,20 @@ Compatibility
 - Requiem - With Requiem Auto NPC Patcher installed and its Synthesis patch generated, Actors can get the perks and
   abilities Requiem gives their class and race (Settings > Lists > Requiem perks for Actors). Without it, that option
   does nothing. Tested with Requiem 5.4.5. Current version support planned in future updates.
-- Simple Follower Framework - Recruiting and dismissing Actors goes through it, its extra follower slots included;
+- Simple Follower Framework - Recruiting and dismissing Actors can go through it, its extra follower slots included;
   without it, Skyrim's own follower system is used. Tested with 1.4.1.1. Unknown how it interacts with other follower frameworks.
 - SeverActions - Actor followers work with its follower tracking. Tested in LoreRim's setup.
-- NPC Preset Applier - Reset's confirmation mentions its own Revert option. No other link between the two. Tested
+- NPC Preset Applier - Reset's confirmation mentions its own Revert option.
+  Before you turn an Actor with an NPA preset into a child, revert that preset in NPA, or the child gets the
+  preset's size and body. No other link between the two. Tested
   with 3.1.1. Highly recommend this mod so you can give your actors new looks.
+  If your actors ever look strange, wrong shape, wrong skin color, check to make sure you've removed an NPA preset
+  then try changing them again.
 - powerofthree's Tweaks - Works with "Cast Added Spells on Load" switched on or off (both tested). I disabled the setting because it caused crashes in my game. I found no significant reason to keep it turned on, but the Lorerim mod pack author says not to touch it.
+- Mods that change Skyrim's children (RS Children Overhaul, Simple Children) - Actor Builder's child Actors take
+  that mod's look: head, hair and skin. Without such a mod they have the game's own child look. Nothing from those
+  mods is included.
+- OStim and SexLab - While either is installed, child voices can only be given to child Actors, not to adults.
 - Two plugins: NPCBuilder.esp and NPCBBackstageCell.esp. Both need only Skyrim.esm. They are full plugins (not ESL
   flagged) and use two load order slots.
 - Lorerim: I primarily play in Lorerim, so this has been tested and made compatible with Lorerim for my own use.
@@ -66,6 +79,9 @@ Access power. Set a hotkey in Settings > Keys.
 
 Settings are kept in SKSE/Plugins/NPCB/ (with Mod Organizer 2 that lands in the overwrite folder) and apply to every
 save.
+
+Updating: install over the older version; existing saves keep working.
+Going back to an older version? Turn child Actors into adults first, then save.
 
 Removing Actor Builder from a playthrough
 -----------------------------------------
@@ -90,6 +106,9 @@ they are still there if you install Actor Builder again. Some leftover script da
 
 Changelog
 ---------
+1.1.0: child Actors (Nord, Imperial, Redguard, Breton), child voices, and a menu that works at the mouse. Deploy
+and Move to player work during combat. Fixes: the SkyrimNet backstage filters load, no more floating Actors after a
+load, deleting a preset right after renaming it, and the first action after closing the menu.
 1.0.2: fixes a crash before the main menu. It happened when a RaceMenu preset, or a file directly in the Data
 folder, had a name with letters from another alphabet or a symbol like a star.
 1.0.1: fixes a rare crash at launch / on the main menu caused by how the menu's key hook was installed.
@@ -114,3 +133,10 @@ The Prisma UI team; alandtse and the CommonLibSSE-NG contributors; the SKSE team
 (RaceMenu); the SKSE Menu Framework authors; phenderix for PROTEUS, where this mod started (no PROTEUS file, record or
 code ships in this download).
 Thanks to Alex Beals for his write-up explaining how Skyrim calculates NPC skills and stats from their class (no code of his was used).
+Child damage and combat patches adapted from powerofthree's Slayable Offspring SKSE and Savage Offspring SKSE
+(GPL-3.0); they only touch Actor Builder's own children.
+
+User appreciation
+-----------------
+Aetheriumdovakiin - suggested child Actors (1.1.0)
+trebot - reported a crash before the main menu (1.0.2)

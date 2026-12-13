@@ -49,12 +49,12 @@ namespace NPCB::Prisma::Protocol
             command.verb != "deletepreset" && command.verb != "loadpreset" &&
             command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
             // 0.7.56 Options page: settings, bug report, open a folder (files only, menu stays open).
-            command.verb != "raceinfo" && command.verb != "perksinfo" && command.verb != "voiceinfo" && command.verb != "voiceplay" && command.verb != "voicestop" && command.verb != "hotkeycapture" && command.verb != "hotkeyclear" && command.verb != "options" && command.verb != "setoption" && command.verb != "bugreport" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface") { return {}; }
+            command.verb != "raceinfo" && command.verb != "perksinfo" && command.verb != "voiceinfo" && command.verb != "voiceplay" && command.verb != "voicestop" && command.verb != "voicestate" && command.verb != "hotkeycapture" && command.verb != "hotkeyclear" && command.verb != "options" && command.verb != "setoption" && command.verb != "bugreport" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface" && command.verb != "childfight") { return {}; }
         if (command.verb == "deploy" || command.verb == "recall" || command.verb == "rename" || command.verb == "race" ||
             command.verb == "reset" || command.verb == "voice" || command.verb == "social" || command.verb == "combatstyle" || command.verb == "class" ||
             command.verb == "teachspell" || command.verb == "removespell" || command.verb == "spellcosts" ||
             command.verb == "personality" || command.verb == "survival" || command.verb == "revive" || command.verb == "classinfo" || command.verb == "styleinfo" || command.verb == "raceinfo" || command.verb == "perksinfo" || command.verb == "voiceinfo" || command.verb == "voiceplay" ||
-            command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "follower" || command.verb == "vampireface") {
+            command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight") {
             if (command.slot < 0 || command.slot >= 20) { return {}; }
         } else if (command.slot != -1 || (!command.text.empty() && command.verb != "groupaction" && command.verb != "deletepreset" &&
                        command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
@@ -62,14 +62,14 @@ namespace NPCB::Prisma::Protocol
         if ((command.verb == "groupaction" || command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "deletepreset" ||
                 command.verb == "copyinfo" || command.verb == "capturenpc" || command.verb == "renamepreset" ||
                 command.verb == "setoption" || command.verb == "openfolder") && command.text.empty()) { return {}; }
-        if ((command.verb == "voiceplay" || command.verb == "follower" || command.verb == "vampireface") && command.text.empty()) { return {}; }
+        if ((command.verb == "voiceplay" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight") && command.text.empty()) { return {}; }
         if (command.verb != "rename" && command.verb != "race" && command.verb != "voice" && command.verb != "voiceplay" && command.verb != "social" &&
             command.verb != "combatstyle" && command.verb != "class" && command.verb != "teachspell" && command.verb != "removespell" &&
             command.verb != "personality" && command.verb != "survival" && command.verb != "groupaction" &&
             command.verb != "savepreset" && command.verb != "loadpreset" && command.verb != "deletepreset" &&
             command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
             command.verb != "setoption" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface" &&
-            !command.text.empty()) { return {}; }
+            command.verb != "childfight" && !command.text.empty()) { return {}; }
         return command;
     }
 

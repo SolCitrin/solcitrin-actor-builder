@@ -8,6 +8,7 @@
 #include "AppearancePersistence.h"
 #include "RaceTable.h"
 #include "VampireExtras.h"
+#include "ChildCombat.h" // 1.0.1-test7
 #include <array>
 #include <cstring>
 #include <format>
@@ -129,6 +130,7 @@ namespace NPCB::Casing
             Appearance::SaveEyes(intfc); // 0.7.95: own eyes of Actors on vampire races
             VampireExtras::Save(intfc); // 0.7.96: slots watched for a left-behind sun penalty
             Appearance::SaveVampireFace(intfc); // 0.7.101: Remove the vampire face
+            ChildCombat::Save(intfc); // 1.0.1-test7: "Child can fight"
         }
 
         void Load(SKSE::SerializationInterface* intfc)
@@ -141,6 +143,7 @@ namespace NPCB::Casing
                 if (type == Appearance::kEyesRecord) { Appearance::LoadEyes(intfc, version); continue; } // 0.7.95
                 if (type == VampireExtras::kSunRecord) { VampireExtras::LoadRecord(intfc, version, length); continue; } // 0.7.96
                 if (type == Appearance::kFaceRecord) { Appearance::LoadVampireFace(intfc, version); continue; } // 0.7.101
+                if (ChildCombat::LoadRecord(intfc, type, version)) { continue; } // 1.0.1-test7
                 if (type != kNameRecord || version != kNameVersion) { continue; }
                 for (auto& name : names) {
                     std::uint32_t size = 0;
@@ -159,6 +162,7 @@ namespace NPCB::Casing
             Appearance::RevertEyes(); // 0.7.95
             VampireExtras::Revert(); // 0.7.96
             Appearance::RevertVampireFace(); // 0.7.101
+            ChildCombat::Revert(); // 1.0.1-test7
             std::scoped_lock lock(mutex);
             for (auto& name : wantedNames) { name.clear(); }
         }

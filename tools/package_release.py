@@ -1,13 +1,13 @@
-"""Builds the SolCitrin Actor Builder 1.0.2 download: one folder that goes into Data, then one zip.
+"""Builds the SolCitrin Actor Builder 1.1.0 download: one folder that goes into Data, then one zip.
 
 Sources (each named explicitly; nothing else is shipped):
-  build/menu-package       NPCBMenu.dll 1.0.2, the Prisma view, the 20 starter looks (tools/Build.ps1)
+  build/menu-package       NPCBMenu.dll 1.1.0, the Prisma view, the 28 starter looks (tools/Build.ps1)
   build/pex-scrubbed       the 11 compiled scripts, compiler user/PC name replaced (tools/scrub_pex_header.py)
   src/Scripts/*.psc        their sources -> Source/Scripts
   build/plugin-inputs/...  NPCBuilder.esp, Seq/NPCBuilder.seq, facegeom/*.nif, facetint/*.dds and
                            NPCBBackstageCell.esp, taken from the release download (they are not kept in this repository)
-  src/SkyrimNetIntegration/SKSE/...    the two SkyrimNet backstage filters
-  packaging/1.0.2/         README.txt (top level), licence + third-party notices (next to the DLL)
+  src/SkyrimNetIntegration/SKSE/...    the two SkyrimNet backstage filters and the child voice prompt
+  packaging/1.1.0/         README.txt (top level), licence + third-party notices (next to the DLL)
 No source code of the DLL goes in. Nothing is overwritten: the output folder and zip must not exist yet.
 
 Usage: python -I tools/package_release.py
@@ -18,7 +18,7 @@ import shutil
 import sys
 import zipfile
 
-VERSION = '1.0.2'
+VERSION = '1.1.0'
 NAME = f'SolCitrin Actor Builder {VERSION}'
 project = pathlib.Path(__file__).resolve().parent.parent
 work = project / 'build'
@@ -34,6 +34,7 @@ SCRIPTS = ['NPCBAppearance', 'NPCBBackstageAccessEffect', 'NPCBMenuBridge', 'NPC
            'NPCB_TIF_Dismiss', 'NPCB_TIF_Favor', 'NPCB_TIF_Follow', 'NPCB_TIF_Recruit', 'NPCB_TIF_Trade', 'NPCB_TIF_Wait']
 STARTERS = [f'NPCB_Start_{r}{s}' for r in ('Argonian', 'Khajiit', 'Breton', 'DarkElf', 'HighElf', 'Imperial', 'Nord',
                                             'Orc', 'Redguard', 'WoodElf') for s in ('Male', 'Female')]
+STARTERS += [f'NPCB_Start_{p}Child{s}' for p in ('Nord', 'Imperial', 'Redguard', 'Breton') for s in ('Male', 'Female')]
 FACES = [f'{0x800 + i:08X}' for i in range(20)]
 
 plan = []  # (path in Data, source file)
@@ -56,8 +57,9 @@ for f in FACES:
                  inputs / 'facegeom' / f'{f}.nif'))
     plan.append((f'Textures/Actors/Character/FaceGenData/FaceTint/NPCBuilder.esp/{f}.dds',
                  inputs / 'facetint' / f'{f}.dds'))
-net = 'SKSE/Plugins/SkyrimNet/library/npcb.backstage'
-for f in ('manifest.json', 'filters/npcb_backstage_actor.yaml', 'filters/npcb_backstage_memory.yaml'):
+net = 'SKSE/Plugins/SkyrimNet/external/npcb.backstage'
+for f in ('manifest.json', 'filters/npcb_backstage_actor.yaml', 'filters/npcb_backstage_memory.yaml',
+          'prompts/submodules/system_head/0155_scab_child_voice.prompt'):
     plan.append((f'{net}/{f}', project / 'src/SkyrimNetIntegration' / net / f))
 plan.append(('README.txt', packaging / 'README.txt'))
 

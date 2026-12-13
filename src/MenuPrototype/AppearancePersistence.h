@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -10,6 +11,13 @@ namespace NPCB::Appearance
     // 0.7.73, main thread: the voice a menu key (catalog key, "Original" or "@Plugin|ID") gives this slot's NPC, as
     // the Change voice action would resolve it (sex checked); nullptr if none.
     RE::BGSVoiceType* VoiceForKey(int slot, const std::string& key);
+    // 1.1.0-test19 (item 130, ChildVoices.h). IsChildVoice: MaleChild / FemaleChild, by record. AdultScenesInstalled: OStim or
+    // SexLab is loaded (looked up once, at game start). ChildVoiceRefusal, main or script thread: why this slot cannot
+    // have that voice ("" = it can); every way to give a voice asks it. HasChildVoice: the slot's voice now.
+    bool IsChildVoice(const RE::BGSVoiceType* voice);
+    bool AdultScenesInstalled();
+    std::string ChildVoiceRefusal(int slot, const RE::BGSVoiceType* voice);
+    bool HasChildVoice(int slot);
     // 0.7.11, main thread only: the slot's current voice as a catalog key
     // ("" when unavailable, the editor ID when not in the catalog) and its sex.
     std::string VoiceKey(int slot);
@@ -58,6 +66,8 @@ namespace NPCB::Appearance
     // 0.7.115, Skyrim 1.7+ only (no-op on 1.6.1170): right after Actor Builder's own RaceMenu apply (Looks::MarkOwnLook).
     // A vampire race's overlay left on by RaceMenu 0.5 is cleared and the loaded look's parts put back; head rebuilt.
     void AfterRaceMenuApply(RE::Actor* actor);
+    // 1.1.0 (review finding 5): per Actor, whether the controller is changing its look right now.
+    std::array<bool, 20> ApplyingNow();
     void Initialize();
     void DataLoaded();
     void Loaded(bool success);

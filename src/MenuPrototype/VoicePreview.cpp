@@ -141,8 +141,12 @@ namespace NPCB::VoicePreview
             const auto start = std::chrono::steady_clock::now();
             int archives = 0, packed = 0, loose = 0, skipped = 0;
             std::error_code error;
-            for (const auto& entry : fs::directory_iterator("Data", error)) {
+            // 1.1.0-test18 (item 129): stepped with increment(error). A range-for steps with ++, which throws, outside the
+            // try below and on a detached thread: that would end the game.
+            fs::directory_iterator archive("Data", error);
+            for (const fs::directory_iterator end; !error && archive != end; archive.increment(error)) {
                 try {
+                    const auto& entry = *archive;
                     std::error_code entryError;
                     if (!entry.is_regular_file(entryError) || VoiceFiles::Lower(entry.path().extension().string()) != ".bsa") { continue; }
                     const auto name = VoiceFiles::Lower(entry.path().filename().string());
@@ -413,7 +417,7 @@ namespace NPCB::VoicePreview
         // array is refilled after every load: not AddForm, whose entries are written into the save and would go stale.
         bool listsPresent = false;
 
-        // 0.7.85 (vanilla test setup, test of 0.7.83, 2026-11-23: no dialogue window with Serana's / Katria's voice): every
+        // 0.7.85 (the vanilla test setup test of 0.7.83, 2026-11-23: no dialogue window with Serana's / Katria's voice): every
         // Actor Builder line needs NPCB_BuilderNPCFaction (NPCBuilder.esp 0x1400). Plugin 0.3.28 puts it on the 20 base
         // records, but an existing save's own copy of those NPCs' faction data wins over the plugin, so the NPCs were not
         // in it. The 20 slot actors are added here after every load / new game (a reference's faction change is saved).
@@ -531,9 +535,10 @@ namespace NPCB::VoicePreview
         auto followerGroup = [&](RE::BGSVoiceType* voice) {
             return vanillaFollowers && vanillaFollowers->HasForm(voice) ? 0 : moreFollowers && moreFollowers->HasForm(voice) ? 1 : 2;
         };
+        constexpr int kExtra = 99; // 1.1.0-test19: was 3, now the child voices' own group in the catalog
         auto add = [&](const std::string& key, RE::BGSVoiceType* voice, int group) {
             if (!voice) { return; }
-            if (group == 3) { group = 4 + followerGroup(voice); } // 4/5/6 = extra voice with vanilla / MFDE / no follower lines
+            if (group == kExtra) { group = 4 + followerGroup(voice); } // 4/5/6 = extra voice with vanilla / MFDE / no follower lines
             const char* id = voice->GetFormEditorID();
             const auto* file = voice->GetFile(0);
             const auto* folder = FolderOf(voice);
@@ -555,7 +560,7 @@ namespace NPCB::VoicePreview
         const auto current = Appearance::VoiceKey(slot);
         for (const auto& e : Extras::Voices()) {
             if (e.female != female || (!Settings::allVoices.load() && e.key != current)) { continue; }
-            add(e.key, e.form ? e.form->As<RE::BGSVoiceType>() : nullptr, 3);
+            add(e.key, e.form ? e.form->As<RE::BGSVoiceType>() : nullptr, kExtra);
         }
         return json + "]}";
     }
@@ -708,5 +713,11 @@ namespace NPCB::VoicePreview
     {
         std::scoped_lock lock(playMutex);
         if (handle.IsValid()) { handle.Stop(); }
+    }
+
+    bool Playing()
+    {
+        std::scoped_lock lock(playMutex);
+        return handle.IsValid() && handle.IsPlaying();
     }
 }

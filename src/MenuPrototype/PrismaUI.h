@@ -3,8 +3,8 @@
 namespace NPCB::Prisma
 {
     void Initialize();
-    void InstallInputHook(); // 1.0.1: kInputLoaded (was kDataLoaded); keeps keys pressed in the menu from the game and other mods
-    void OpenInputGate(); // 1.0.1: last in kDataLoaded; until then the input hook hands every event on untouched
+    void InstallInputHook(); // 1.0.2-test13: kInputLoaded (was kDataLoaded); keeps keys pressed in the menu from the game and other mods
+    void OpenInputGate(); // 1.0.2-test13: last in kDataLoaded; until then the input hook hands every event on untouched
     [[nodiscard]] bool Available() noexcept;
     [[nodiscard]] bool Active() noexcept;
     [[nodiscard]] bool RequestOpen();

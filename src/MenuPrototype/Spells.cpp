@@ -269,6 +269,7 @@ namespace NPCB::Spells
 
     const std::string& CatalogJson() { return catalogJson; }
 
+
     // 0.7.20: what each catalog (and known) spell costs THIS NPC now, by the engine's own cost routine
     // (skill and perks included), plus the dual-cast multiplier the game uses. Computed on request only.
     std::string CostsJson(int slot)

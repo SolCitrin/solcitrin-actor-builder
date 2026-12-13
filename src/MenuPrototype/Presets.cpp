@@ -3,7 +3,10 @@
 #include "Presets.h"
 #include "PresetsGame.h"
 #include "PathText.h"
+#include "AtomicFile.h"
+#include "PresetMove.h"
 #include "AppearancePersistence.h"
+#include "VoiceCatalog.h"
 #include "Spells.h"
 #include "CasingGame.h"
 #include "RaceTable.h"
@@ -21,7 +24,8 @@
 namespace NPCB::Startup { void LogBridge(const char*) noexcept; }
 
 // 0.7.41 NPC presets, game side. Files only under Data/SKSE/Plugins/NPCB/Presets (under MO2 they land in Overwrite).
-// Delete never removes anything: the folder moves to Presets/.deleted/ (the player can move it back).
+// Delete never removes anything: the files move to Presets/.deleted/ (the player can move them back).
+// 1.1.0-test18: folders are never renamed (PresetMove.h says why), and no loop over a folder can throw.
 namespace NPCB::Presets
 {
     namespace
@@ -97,8 +101,10 @@ namespace NPCB::Presets
             std::error_code error;
             exists = false;
             if (fs::is_directory(Root(), error)) {
-                for (const auto& entry : fs::directory_iterator(Root(), error)) {
-                    if (entry.is_directory(error) && SameId(PathText(entry.path().filename()), id)) { exists = true; return entry.path(); }
+                fs::directory_iterator it(Root(), error);
+                for (const fs::directory_iterator end; !error && it != end; it.increment(error)) {
+                    std::error_code entryError;
+                    if (it->is_directory(entryError) && SameId(PathText(it->path().filename()), id)) { exists = true; return it->path(); }
                 }
             }
             return Root() / id;
@@ -155,6 +161,7 @@ namespace NPCB::Presets
                 p.morality = std::clamp(personality[2], 0, 3); p.assistance = std::clamp(personality[3], 0, 2);
             }
             p.follower = follower; p.marriage = marriage; p.rank = std::clamp(rank, -4, 4);
+            if (Voices::IsChildKey(p.voice)) { p.marriage = false; p.rank = std::min(p.rank, 3); } // 1.1.0-test19 (item 130)
             for (auto formID : Spells::TaughtSpellIDs(slot)) {
                 auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(formID);
                 const auto* file = spell ? spell->GetFile(0) : nullptr;
@@ -263,10 +270,12 @@ namespace NPCB::Presets
             std::scoped_lock lock(fileMutex);
             std::error_code error;
             if (fs::is_directory(Root(), error)) {
-                for (const auto& entry : fs::directory_iterator(Root(), error)) {
-                    const auto name = PathText(entry.path().filename());
-                    if (!entry.is_directory(error) || name.empty() || name[0] == '.') { continue; }
-                    if (auto p = ReadFolder(entry.path())) { presets.push_back(std::move(*p)); }
+                fs::directory_iterator it(Root(), error);
+                for (const fs::directory_iterator end; !error && it != end; it.increment(error)) {
+                    std::error_code entryError;
+                    const auto name = PathText(it->path().filename());
+                    if (!it->is_directory(entryError) || name.empty() || name[0] == '.') { continue; }
+                    if (auto p = ReadFolder(it->path())) { presets.push_back(std::move(*p)); }
                 }
             }
         }
@@ -283,17 +292,16 @@ namespace NPCB::Presets
         if (!exists) { return "That preset no longer exists. Nothing removed."; }
         std::error_code error;
         const auto bin = Root() / ".deleted";
-        fs::create_directories(bin, error);
         auto target = bin / folder.filename().concat(" " + NowImpl().substr(0, 10));
         for (int n = 2; fs::exists(target, error) && n < 1000; ++n) {
             target = bin / folder.filename().concat(" " + NowImpl().substr(0, 10) + " (" + std::to_string(n) + ")");
         }
-        fs::rename(folder, target, error);
-        if (error) {
-            Log("Delete failed: " + PathText(folder) + " -> " + PathText(target) + ": " + error.message());
-            return "The preset could not be removed (NPCBMenu.log says why). Nothing removed.";
+        const auto moved = PresetMove::MoveFolder(folder, target);
+        if (!moved.ok) {
+            Log("Delete failed: " + PathText(folder) + " -> " + PathText(target) + ": " + moved.detail);
+            return "Preset \"" + (preset ? preset->name : id) + "\" could not be deleted. It is still in the list. Nothing removed (NPCBMenu.log says why).";
         }
-        Log("Deleted preset folder moved to " + PathText(target));
+        Log("Deleted preset folder moved to " + PathText(target) + (moved.detail.empty() ? "." : ": " + moved.detail));
         return "Preset \"" + (preset ? preset->name : id) + "\" deleted (kept in SKSE/Plugins/NPCB/Presets/.deleted in case you want it back).";
     }
 
@@ -323,24 +331,29 @@ namespace NPCB::Presets
         const auto newId = IdFor(name);
         bool taken = false;
         auto target = FolderFor(newId, taken);
-        if (taken && !SameId(PathText(target.filename()), PathText(folder.filename()))) {
+        const bool sameFolder = taken && SameId(PathText(target.filename()), PathText(folder.filename()));
+        std::error_code error;
+        // A folder without preset.txt is not a preset (the list does not show it either). Only an empty one is taken away.
+        if (taken && !sameFolder && !fs::exists(target / "preset.txt", error) && fs::remove(target, error)) { taken = false; target = Root() / newId; }
+        if (taken && !sameFolder) {
             return "A preset named like \"" + name + "\" already exists. Nothing renamed.";
         }
-        std::error_code error;
+        preset->name = name;
+        const auto text = Serialize(*preset);
         if (!taken) {
-            fs::rename(folder, target, error);
-            if (error) {
-                Log("Rename failed: " + PathText(folder) + " -> " + PathText(target) + ": " + error.message());
-                return "The preset could not be renamed (NPCBMenu.log says why). Nothing renamed.";
+            const auto moved = PresetMove::MoveFolder(folder, target, &text); // writes the new name in the new folder
+            if (!moved.ok) {
+                Log("Rename failed: " + PathText(folder) + " -> " + PathText(target) + ": " + moved.detail);
+                return "Preset \"" + oldName + "\" could not be renamed. Nothing renamed (NPCBMenu.log says why).";
             }
+            if (!moved.detail.empty()) { Log("Rename: " + moved.detail); }
         } else {
             target = folder; // same id (e.g. only the case or a symbol changed): keep the folder
-        }
-        preset->name = name;
-        {
-            std::ofstream out(target / "preset.txt", std::ios::binary | std::ios::trunc);
-            out << Serialize(*preset);
-            if (!out) { return "The preset file could not be written (folder already renamed; NPCBMenu.log says where)."; }
+            // 1.1.0-test18: replaced in one step; a failed write leaves the old text as it was.
+            if (!AtomicFile::Write(target / "preset.txt", text)) {
+                Log("Rename failed: " + PathText(target) + ": preset.txt could not be written.");
+                return "Preset \"" + oldName + "\" could not be renamed. Nothing renamed (NPCBMenu.log says why).";
+            }
         }
         Log("Renamed preset '" + oldName + "' to '" + name + "' (" + PathText(target) + ").");
         return "Preset \"" + oldName + "\" renamed to \"" + name + "\".";
@@ -388,4 +401,5 @@ namespace NPCB::Presets
         if (!p || !RaceTable::FaceOptionalKey(p->race)) { return -1; }
         return p->vampireFace == "removed" ? 1 : 0;
     }
+
 }

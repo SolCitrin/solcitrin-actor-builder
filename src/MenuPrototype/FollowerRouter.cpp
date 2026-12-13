@@ -194,6 +194,7 @@ namespace NPCB::FollowerRouter
             bool syncSff = false; // 0.7.91: after a sweep's direct dismissal, let SFF recount its followers
             std::function<void(std::string)> done;
             const char* via = "";
+            Leader led = Leader::Nobody; // 1.1.0: who led the NPC before this command
             bool endedAccompany = false; // 0.7.111: SkyrimNet's accompany package or SeverActions' casual follow was ended
         };
 
@@ -232,8 +233,14 @@ namespace NPCB::FollowerRouter
         {
             auto* npc = ActorOf(*job);
             const auto r = ReadFacts(npc);
-            if (npc && TookEffect(job->command, r.facts)) {
+            // 1.1.0 (review finding 6): the other framework may need a moment to let go, so its list is read ~1 s later.
+            const bool stillListed = job->command == Command::Dismiss && StillListedBy(job->led, r.facts);
+            if (npc && TookEffect(job->command, r.facts) && (second || !stillListed)) {
                 Log(std::format("{} {} via {}: took effect ({}).", Name(job->command), job->name, job->via, Describe(r)));
+                if (stillListed) {
+                    Finish(job, StillListedMessage(job->led, job->name), true);
+                    return;
+                }
                 Finish(job, DoneMessage(job->command, job->name), false);
                 return;
             }
@@ -502,6 +509,7 @@ namespace NPCB::FollowerRouter
         {
             const auto command = job->command;
             const auto r = ReadFacts(ActorOf(*job), mode);
+            job->led = WhoLeads(r.facts);
             const auto step = forceDirect && !r.facts.unavailable ? Step::SetDirect : Plan(command, r.facts);
             Log(std::format("{} {} (from {}): {}.", Name(command), job->name, SourceName(job->source), Describe(r)));
             switch (step) {

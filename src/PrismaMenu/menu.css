@@ -4,13 +4,14 @@
 *{box-sizing:border-box}body{margin:0;background:transparent;font-size:1.125rem}[hidden]{display:none!important}
 #app{position:absolute;inset:0;background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 0.875rem 3.75rem #000b;display:flex;flex-direction:column}
 header{display:flex;align-items:center;justify-content:space-between;padding:1.5rem 1.875rem;border-bottom:1px solid var(--line-faint);background:var(--field)}h1{font-size:1.8125rem;font-weight:normal;margin:0.4375rem 0}h2{font-size:1.875rem;font-weight:normal;margin:0.5rem 0 1.375rem}h3{font-size:1.3125rem;font-weight:normal}.eyebrow{font:0.75rem var(--font);letter-spacing:0.1875rem;color:var(--gold);margin:0}
-button,input{font:0.9375rem var(--font)}button{background:var(--field);color:var(--ink);border:1px solid var(--line);padding:0.75rem 1.0625rem;cursor:pointer}button:hover,button:focus-visible{background:var(--gold-soft);outline:1px solid var(--gold)}button:disabled{opacity:.4;cursor:default}button.active{border-color:var(--gold);color:var(--gold)}.quiet{background:transparent}.quiet.active{background:var(--gold-soft)}small{margin-left:0.625rem;color:var(--muted)}
+button,input{font:0.9375rem var(--font)}button{background:var(--field);color:var(--ink);border:1px solid var(--line);padding:0.75rem 1.0625rem;cursor:pointer}button:hover,button:focus-visible,.keys button:focus{background:var(--gold-soft);outline:1px solid var(--gold)}button:disabled{opacity:.4;cursor:default}button.active{border-color:var(--gold);color:var(--gold)}.quiet{background:transparent}.quiet.active{background:var(--gold-soft)}small{margin-left:0.625rem;color:var(--muted)}
 .workspace{display:flex;flex-direction:column;flex:1;min-height:0}
 .content{padding:1.875rem;overflow:auto;flex:1;min-width:0}p{line-height:1.6}.toolbar{display:flex;flex-wrap:wrap;gap:0.75rem;margin:1.375rem 0}.note{margin-top:1.875rem;border-left:2px solid var(--line-strong);padding:0.375rem 1.5rem;background:var(--field)}.note p{color:var(--ink);font-size:1rem}
 .roster-layout{display:flex;gap:1.5rem;align-items:flex-start}.table-wrap{flex:1;min-width:0;max-height:47vh;overflow:auto}table{border-collapse:collapse;width:100%;font:0.9375rem var(--font)}th{background:var(--panel-solid);color:var(--gold);font-size:0.75rem;letter-spacing:1px;position:sticky;top:0}td,th{text-align:left;padding:0.75rem 0.625rem;border-bottom:1px solid var(--line-faint)}td button{width:100%;border:0;background:transparent;padding:0;text-align:left;color:inherit}tr.selected{background:var(--gold-soft)}tbody tr{cursor:pointer}tbody tr:hover{background:var(--gold-soft)}aside{width:15.9375rem;flex-shrink:0;background:var(--field);border:1px solid var(--line-faint);padding:1.125rem}aside button{display:block;width:100%;margin-top:0.75rem}aside p{font-size:0.9375rem;color:var(--ink);overflow-wrap:anywhere}
 #feedback{padding:0.75rem 0;color:var(--gold);font:0.9375rem var(--font);line-height:1.5}footer{display:flex;justify-content:space-between;padding:0.875rem 1.5rem;border-top:1px solid var(--line-faint);color:var(--muted);font:0.75rem var(--font)}.modal{position:absolute;inset:0;background:#000b;display:flex;align-items:center;justify-content:center}.dialog{width:33.75rem;max-width:90%;padding:1.875rem;background:var(--panel-solid);border:1px solid var(--line-strong);box-shadow:0 0.625rem 2.5rem #000}label{display:block;font:0.9375rem var(--font)}input{display:block;width:100%;margin-top:0.75rem;padding:0.75rem;background:var(--field-hi);color:var(--ink);border:1px solid var(--line)}#validation{color:#f1b6a1;font-size:0.875rem}
 label.check{display:flex;align-items:center;gap:0.625rem;margin-top:1rem;line-height:1.4}input[type=checkbox]{display:inline-block;flex:none;width:1.125rem;height:1.125rem;margin:0;padding:0}#social-fields>label:not(.check){margin-top:1rem}
 .hint{font:0.875rem var(--font);color:var(--muted)}.spell-list{list-style:none;margin:0.625rem 0;padding:0;font:0.9375rem var(--font);max-height:40vh;overflow:auto;border:1px solid var(--line-faint)}.spell-list li{display:flex;align-items:center;justify-content:space-between;gap:0.625rem;padding:0.5rem 0.625rem;border-bottom:1px solid var(--line-faint)}.spell-list li.picked{background:var(--gold-soft)}.spell-list li button{padding:0.375rem 0.75rem}.spell-list li .pick{flex:1;text-align:left;background:transparent;border:0;padding:0.25rem 0}.tag{font:0.75rem var(--font);color:var(--gold);white-space:nowrap}.spell-filters{display:flex;gap:1rem}.spell-filters label{flex:1}.spell-browser{display:flex;gap:1rem;align-items:flex-start}.spell-browser .spell-list{flex:1;min-width:0;max-height:46vh}.spell-preview{font:0.9375rem var(--font);line-height:1.5;padding:0.25rem 0}.spell-preview h3{margin:0.375rem 0}#spells-feedback{color:var(--gold);font:0.9375rem var(--font);min-height:1.5em}
+tr.race-section td{font:0.75rem var(--font);letter-spacing:2px;color:var(--gold);padding-top:0.875rem;cursor:default}tr.race-section:hover td{background:none}
 .npc-bar{display:flex;align-items:center;gap:1.375rem;margin-bottom:0.75rem}.npc-step{order:3;margin-left:auto;display:flex;gap:0.5rem}.npc-step button{padding:0.5rem 0.875rem}.npc-bar h2{margin:0.25rem 0}.npc-layout{display:flex;gap:1.5rem;align-items:flex-start}#npc aside{width:18.75rem}.npc-main{flex:1;min-width:0}.tabs{display:flex;gap:0.5rem;margin-bottom:1rem}.group{font:0.75rem var(--font);letter-spacing:2px;color:var(--gold);margin:1rem 0 0.375rem}#roster .table-wrap{max-height:60vh}.stat-bars{display:flex;gap:1.125rem;flex-wrap:wrap;font:1rem var(--font);margin-bottom:1.125rem}.stat-bars div{background:var(--field);border-left:2px solid var(--line-strong);padding:0.5rem 0.875rem}.stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.125rem}.stat-grid table{font:0.9375rem var(--font)}.stat-grid td{padding:0.375rem 0.5rem}.stat-grid td:last-child{text-align:right}
 select{display:block;width:100%;margin-top:0.75rem;padding:0.75rem;background:var(--field-hi);color:var(--ink);border:1px solid var(--line);font:0.9375rem var(--font)}
 @media(max-width:1100px){body{font-size:1rem}.content{padding:1.25rem}.roster-layout{gap:0.75rem}aside{width:13.4375rem}header{padding:1rem 1.375rem}}
@@ -26,7 +27,7 @@ select{display:block;width:100%;margin-top:0.75rem;padding:0.75rem;background:va
 td.npc-id{color:var(--muted);white-space:nowrap}
 .copy-red{color:#ff5f4f;font-weight:bold}.copy-yellow{color:var(--gold)}.copy-note{font-weight:normal;font-size:0.875rem;margin-top:0.25rem}
 #crash-banner{margin-bottom:1.125rem}#crash-banner button{padding:0.375rem 0.75rem;margin-left:0.5rem}.path{font:0.8125rem Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}ul.paths{font:0.9375rem var(--font);color:var(--ink);line-height:1.7;padding-left:1.25rem}#opt-feedback{color:var(--gold);font:0.9375rem var(--font);overflow-wrap:anywhere}
-.npc-summary{margin-top:1.375rem;background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}.npc-summary .eyebrow{margin-bottom:0.375rem}#npc-summary-lines{display:grid;grid-template-columns:repeat(auto-fill,minmax(18.75rem,1fr));gap:2px 1.5rem}#npc-summary-lines p{margin:0.375rem 0;font-size:0.9375rem;color:var(--ink);overflow-wrap:anywhere}#npc-summary-lines p.pending-note{color:#ead79a;grid-column:1/-1}#details p.group:first-child{margin-top:0}
+.npc-summary{margin-top:1.375rem;background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}.npc-summary .eyebrow{margin-bottom:0.375rem}#npc-summary-lines{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,23rem),1fr));gap:2px 1.5rem}#npc-summary-lines p{margin:0.375rem 0;font-size:0.9375rem;color:var(--ink);overflow-wrap:anywhere}#npc-summary-lines p.pending-note{color:#ead79a;grid-column:1/-1}#details p.group:first-child{margin-top:0}
 .perk-filters{margin:0.25rem 0 0.75rem}.perk-filters button{padding:0.5rem 0.8125rem}#perks-rows tr.selected td{background:var(--gold-soft);color:var(--ink)}#perks-rows tr.unused td{color:var(--muted)}#perks-status{margin-top:0}
 .detail-box:not(:empty){margin-top:1rem;background:var(--field);border:1px solid var(--line-faint);padding:0.875rem 1.125rem}.detail-box h3{margin-top:0.25rem}
 .ph-list{max-height:50vh}.ph-list li{justify-content:flex-start}.ph-list label.check{margin:0}
@@ -53,7 +54,7 @@ tr.extra-heading td{background:var(--field);color:var(--gold);font-weight:bold;l
 
 /* 0.7.73 voice window */
 .no-sample{color:#f08a74;font-weight:bold}
-.voice-sample{color:var(--gold);font:italic 1rem var(--font);margin:0.5rem 0}.voice-lines{white-space:pre-line}
+.voice-sample{color:var(--gold);font:italic 1rem var(--font);margin:0.5rem 0}#voice-rows tr.unused td{color:var(--muted);opacity:0.6}.voice-lines{white-space:pre-line}
 
 .spell-hide-row{justify-content:flex-end}.spell-hide-row:empty{display:none}
 /* 0.7.131 (item 89): Untick all at the far right of the Filters / Clear filters / Hide plugins row. */#spell-untick,#gspell-untick{margin-left:auto}.hs-list{max-height:45vh;overflow:auto}
@@ -157,10 +158,16 @@ aside button.active,#npc-dock button.active{border-color:var(--gold);background:
 button.glow{border-color:var(--gold);color:var(--ink);background:var(--gold-soft);box-shadow:0 0 0.5rem 0.125rem var(--glow-hi)}
 /* Current settings: three columns, its own scroll bar at normal sizes; at large text the page scrolls as one. */
 .npc-summary .settings-wrap{max-height:var(--settings-h,30vh)}
-.settings-table td{padding:0.375rem 0.75rem}
+/* 1.1.0-test21 (user 2026-12-12): no head row; every row fills its column, and the tab boxes share one width, so names,
+   values and boxes line up from row to row. */
+.settings-table{display:block;width:100%}
+.settings-table tr{display:grid;grid-template-columns:7.25rem minmax(0,1fr) 9.25rem;align-items:center;border-bottom:1px solid var(--line-faint)}
+.settings-table td{padding:0.375rem 0.5rem;border:0;overflow-wrap:anywhere}
+.settings-table td:last-child{text-align:center;color:var(--muted)}
+.settings-table .tab-tag{display:block;white-space:nowrap}
 .settings-table tr.pending td{color:#ead79a}
 .settings-table tr.link{cursor:pointer}
-.settings-table tr.link:hover td{background:var(--hover)}
+.settings-table tr.link:hover{background:var(--hover)}
 .tab-tag{font:0.6875rem var(--font);letter-spacing:0.125rem;color:var(--gold);border:1px solid var(--line);padding:0.0625rem 0.375rem;text-transform:uppercase}
 html.big .npc-summary .settings-wrap{max-height:none}
 /* Class preview: Warrior / Thief / Mage pages, each Health / Magicka / Stamina, then six skills, "now -> with". */
@@ -203,8 +210,7 @@ button:disabled{pointer-events:none}
 #feedback:empty{display:none}
 /* Lines that repeat a button's tooltip show only on the Group edit pages (they have no such button). */
 #npc-pages .group-only{display:none}
-/* Q-R2-1: the open picker's Apply button in its own frame under the left buttons; fixed width, "Apply:" above the
-   name, a long name cut with "...". */
+/* The Teach button for ticked spells in its own frame under the left buttons; "Teach:" above how many. */
 #npc .npc-apply{margin-top:0.75rem}
 #npc-apply button{display:block;width:100%;min-width:0;padding:0.375rem 0.5rem;text-align:center}
 #npc-apply .apply-verb{display:block;font-size:0.75rem;letter-spacing:0.08em;color:var(--muted)}
@@ -212,7 +218,7 @@ button:disabled{pointer-events:none}
 #npc-apply .apply-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The info pane above a picker table keeps one size (the left column's height, at least 20rem) and scrolls inside. */
 #npc .npc-grid.fixed-info{align-items:stretch}
-/* 0.7.131 (item 92, Q-R3-1): every picker's Apply frame (and Teach) sits at the bottom of the left column, directly
+/* 0.7.131 (item 92, Q-R3-1): the Teach frame sits at the bottom of the left column, directly
    above the search box / table, wherever the buttons above end. */
 #npc .npc-grid.fixed-info .npc-side{align-self:stretch;display:flex;flex-direction:column}
 #npc .npc-grid.fixed-info .npc-apply{margin-top:auto}
@@ -277,3 +283,34 @@ table.spreview td:nth-child(2){width:7rem}
 #gpanel-top > p.hint{margin:0.5rem 0 0}
 #group-results-box{margin-top:1rem}
 #npc aside .hint{font-size:0.8125rem;margin:0.75rem 0 0}
+/* 1.0.1-test9 (item 113, user test8): the "I understand, apply:" button glows red: QSNO's pulsing chip glow (2.4 s, 0.225rem to 1.05rem) in the .danger red. */
+button.warn-glow{border-color:#d0503c;animation:scab-warn-glow 2.4s ease-in-out infinite}#race-pop button.warn-glow .apply-verb{color:#ff8a78}
+@keyframes scab-warn-glow{0%,100%{box-shadow:0 0 0.225rem rgba(208,80,60,0.25)}50%{box-shadow:0 0 1.05rem rgba(208,80,60,0.75)}}
+/* AT-MOUSE (1.1.0): #race-pop is the small box of every pick list (test18; the race list had it first); every question opens at the mouse (no dark veil). 1.1.0-test17: a box with a text field keeps a light veil. */
+#race-pop{position:fixed;z-index:25;padding:0.375rem;background:var(--panel-solid);border:1px solid var(--gold);box-shadow:0 0.25rem 1.25rem #000,0 0 0.5rem var(--glow-lo);max-width:calc(100vw - 1rem);overflow:auto}
+#race-pop button{white-space:nowrap;border-color:var(--gold);background:var(--gold-soft);padding:0.625rem 1.125rem}
+#race-pop .apply-verb{color:var(--gold)}
+#race-pop.blocked{border-color:var(--line)}
+#race-pop .toolbar{display:flex;flex-wrap:wrap;gap:0.375rem;margin:0;position:sticky;bottom:0;background:var(--panel-solid)}
+#race-pop button.quiet{border-color:var(--line);background:none}
+#race-pop button.quiet:hover,.keys #race-pop button.quiet:focus{background:var(--gold-soft)}
+#race-pop button:disabled{border-color:var(--line);background:none}
+#race-pop p{margin:0;padding:0.375rem 0.625rem;font:0.9375rem var(--font);color:var(--muted)}
+#race-pop p + .toolbar{margin-top:0.375rem}
+#race-pop p + p{margin-top:0.375rem}
+#race-pop p.caution{color:#ead79a;line-height:1.4}
+#race-pop p.danger{color:#ffd9d0;line-height:1.4}
+#preset-feedback{min-height:1.5em;margin:0.25rem 0 0.5rem}
+.modal.at-mouse{background:none;pointer-events:none}
+.modal.at-mouse.typed{background:rgba(0,0,0,0.35);pointer-events:auto}
+.modal.at-mouse .dialog{position:fixed;pointer-events:auto;max-width:none;overflow:auto;padding:0.875rem 1.25rem 0;border-color:var(--gold);box-shadow:0 0.25rem 1.5rem #000,0 0 0.5rem var(--glow-lo)}
+.modal.at-mouse h2{font-size:1.375rem;margin:0 0 0.5rem}
+.modal.at-mouse p{margin:0.5rem 0;font-size:1rem;line-height:1.5}
+.modal.at-mouse p.caution,.modal.at-mouse p.hint{font-size:0.875rem}
+.modal.at-mouse #validation:empty,.modal.at-mouse #confirm-description:empty{display:none}
+.modal.at-mouse .toolbar{position:sticky;bottom:0;margin:0.5rem 0 0;padding:0.625rem 0 0.875rem;background:linear-gradient(var(--panel-solid),var(--panel-solid)),#000}
+/* 1.1.0-test18: the frame of the focused control. Not :focus-visible: the game's web view (WebKit) leaves it out after a mouse click, so the first arrow press looked lost. menu.js sets .keys on <html> at a key press and takes it off at a mouse press. */
+[data-pick]:focus,[data-pick] button.pick:focus{outline:0}
+.keys [data-pick]:focus,.keys [data-pick] button.pick:focus{outline:2px solid var(--gold);outline-offset:-2px}
+.keys input:focus{outline:2px solid var(--gold);outline-offset:1px}
+.modal.at-mouse .flip .toolbar{justify-content:flex-end}

@@ -11,6 +11,17 @@ document.getElementById('menu').onload = function () {
   var TAB_OF = {'preset-save': 'stats', 'preset-load': 'stats', 'npc-revive': 'stats', 'npc-race': 'biology', 'npc-voice': 'biology',
     'npc-vampire-face': 'biology', 'npc-class': 'combat', 'npc-style': 'combat', 'npc-survival': 'combat', 'npc-aggression': 'behaviour',
     'npc-confidence': 'behaviour', 'npc-morality': 'behaviour', 'npc-assistance': 'behaviour'};
+  // 1.0.1-test8: the race table has section heading rows (test7); race rows only.
+  function raceRowsShown() { return Array.prototype.filter.call(id('race-rows').children, function (t) { return t.className !== 'race-section'; }); }
+  // The older checks index the rows as "each vampire race right under its race"; since test7 vampires have their own
+  // section, so when vampire rows are present they are handed back in that older order (the section order is checked apart).
+  function raceRows() {
+    var rows = raceRowsShown(), nm = function (t) { return t.children[0].textContent.replace('current', ''); };
+    if (!rows.some(function (t) { return / vampire$/.test(nm(t)); })) return rows;
+    var base = function (t) { return nm(t).replace(/ vampire$/, ''); }, isV = function (t) { return / vampire$/.test(nm(t)) ? 1 : 0; };
+    var order = rows.filter(function (t) { return !isV(t); }).map(base);
+    return rows.slice().sort(function (a, b) { return order.indexOf(base(a)) - order.indexOf(base(b)) || isV(a) - isV(b); });
+  }
   function id(value) {
     var el = doc.getElementById(value);
     if (!el && TAB_OF[value] && !doc.getElementById('npc').hidden) { frame.npcbValidation.quietTab(TAB_OF[value]); el = doc.getElementById(value); }
@@ -44,6 +55,12 @@ document.getElementById('menu').onload = function () {
     if (m[1] === 'reset') return Array.prototype.filter.call(list, function (b) { return b.textContent === 'Reset to default…'; })[0];
     return doc.getElementById(m[1]);
   }
+  // 1.1.0-test18 (Build 2): no list has an Apply button on the left any more. A click on a row opens one small box at the
+  // row (#race-pop); its first button is #race-pop-apply, then race-pop-2 and -3. The older checks go through it.
+  function popOpen() { var b = doc.getElementById('race-pop'); return !!b && !b.hidden; }
+  function popText() { return popOpen() ? doc.getElementById('race-pop').textContent : '(closed)'; }
+  function popBtn(n) { return popOpen() ? doc.getElementById(n ? 'race-pop-' + n : 'race-pop-apply') : null; }
+  function noLeftApply() { return ['race', 'class', 'style', 'voice', 'bd', 'preset'].every(function (k) { return !doc.getElementById(k + '-apply'); }) && doc.getElementById('npc-apply').hidden; }
   try {
     // 0.7.125 Stage L: the options request each opening and the page settings (text size, filters, hidden plugins) go to
     // pageSent, so the older checks keep counting only the commands they are about.
@@ -83,7 +100,8 @@ document.getElementById('menu').onload = function () {
     frame.npcbEscape();check(id('confirmation').hidden && sent.length===1,'native escape cancels confirmation');
     model.session='3';frame.npcbReceive(JSON.stringify(model));
     // Advance the synthetic clock to represent the next physical key press.
-    var realNow=frame.Date.now;frame.Date.now=function(){return realNow()+1000;};
+    var realNow0=frame.Date.now,skew=0,realNow=function(){return realNow0()+skew;};function wait(){skew+=1000;} // wait: past the double-click time
+    frame.Date.now=function(){return realNow()+1000;};
     doc.dispatchEvent(new frame.KeyboardEvent('keydown',{key:'Unidentified',keyCode:27,bubbles:true}));
     check(sent[1]==='1|3|close|-1|','legacy Escape closes menu');
     model.session='4';frame.npcbReceive(JSON.stringify(model));
@@ -98,27 +116,28 @@ document.getElementById('menu').onload = function () {
     oldBtn(3).click();
     check(!id('race-page').hidden && !id('npc').hidden && pageSent[pageSent.length-1]==='1|4|raceinfo|0|','Change race opens the race window and asks for the race data');
     // (0.7.128: the race data read is page traffic)
-    check(id('race-rows').textContent.indexOf('Loading')!==-1 && id('race-apply').disabled,'race window waits for its data');
+    check(id('race-rows').textContent.indexOf('Loading')!==-1 && !popOpen() && noLeftApply(),'race window waits for its data; no Apply on the left');
     frame.npcbRaceInfo(JSON.stringify(races));
-    var rr=id('race-rows').children;
+    var rr=raceRows();
     check(rr.length===4 && rr[0].children[0].textContent==='Breton' && rr[1].children[0].textContent==='Dunmer','races sorted by their game names');
-    check(rr[3].children[0].textContent.indexOf('current')!==-1 && id('race-apply').textContent==='Current:Nord' && id('race-apply').disabled,'current race tagged and preselected; Apply disabled for it');
+    check(rr[3].children[0].textContent.indexOf('current')!==-1 && rr[3].className==='selected' && !popOpen(),'current race tagged and preselected; no box by itself');
     check(rr[3].children[1].textContent==='+10 Heavy armor, +5 One-handed' && rr[3].children[6].textContent==='Battle Cry, Nord Resist Frost' && rr[3].children[2].textContent==='50','skill bonuses, starting values and powers in words');
     check(id('race-detail').textContent.indexOf('Record from Requiem.esp')!==-1 && id('race-detail').textContent.indexOf('Resist Frost 50')!==-1 && id('race-detail').textContent.indexOf('Power: Battle Cry')!==-1,'detail: record source, powers and ability effects');
     doc.querySelector('#race-table [data-sort="magicka"]').click();
-    check(id('race-rows').children[0].children[0].textContent==='Breton' && doc.querySelector('#race-table [data-sort="magicka"]').className==='sorted','sort by magicka (highest first)');
-    id('race-rows').children[0].click();
-    check(id('race-apply').textContent==='Apply:Breton' && !id('race-apply').disabled,'picking another race enables Apply');
-    id('race-apply').click();
+    check(raceRows()[0].children[0].textContent==='Breton' && doc.querySelector('#race-table [data-sort="magicka"]').className==='sorted','sort by magicka (highest first)');
+    raceRows().filter(function(x){return x.className==='selected';})[0].click();check(popText()==='Already Nord.' && !popBtn(),'the current race: the box says so, nothing to apply');
+    raceRows()[0].click();
+    check(popText()==='Apply: Breton\u2026' && !popBtn().disabled,'picking another race offers Apply in the box');
+    popBtn().click();
     check(!id('confirmation').hidden && id('race-label')===null && id('confirm-description').textContent.indexOf('actual race to Breton.')!==-1 && sent.length===2,'Apply asks first, no dropdown, names the race');
     id('cancel').click();check(sent.length===2,'race cancel sends nothing');
-    id('race-apply').click();id('apply').click();
+    wait();raceRows()[0].click();popBtn().click();id('apply').click();
     check(sent[2]==='1|4|race|0|Breton','race uses shared action envelope; starter face by default');
     model.session='7';frame.npcbReceive(JSON.stringify(model));
     id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(races));
-    id('race-rows').children[1].click();id('race-apply').click();
+    raceRows()[1].click();popBtn().click();
     // 0.7.56 (user 2026-11-14): Keep current face switched off: never shown, never sent.
     check(id('keep-label').hidden && !id('keep').checked && id('confirm-description').textContent.indexOf('Keep current face')===-1,'keep-face option hidden (0.7.56)');
     id('apply').click();
@@ -143,7 +162,7 @@ document.getElementById('menu').onload = function () {
     check(oldBtn(9).disabled,'reset disabled when native says so');
     // 0.7.11 voices: per-sex list, race suggestion, envelope, cancel, native disable.
     var V=frame.npcbValidation;
-    check(V.voices.length===47 && V.voices.filter(function(v){return v[1];}).length===19,'47 voices, 19 female');
+    check(V.voices.length===49 && V.voices.filter(function(v){return v[1];}).length===20,'49 voices, 20 female');
     model.session='8';model.slots[1].canReset=true;frame.npcbReceive(JSON.stringify(model));
     id('rows').querySelector('button').click();
     check(id('npc').textContent.indexOf('Voice: Even Toned')!==-1,'current voice displayed');
@@ -159,13 +178,13 @@ document.getElementById('menu').onload = function () {
     var vrows=function(){return Array.prototype.filter.call(id('voice-rows').children,function(tr){return tr.className!=='extra-heading';});};
     var vpick=function(label){return vrows().filter(function(tr){return tr.children[0].firstChild.textContent===label;})[0];};
     var vsel=function(){return vrows().filter(function(tr){return tr.className==='selected';})[0];};
-    check(vrows().length===29 && id('voice-rows').textContent.indexOf('(female)')===-1,'original + 28 male voices for a male NPC');
+    check(vrows().length===30 && id('voice-rows').textContent.indexOf('(female)')===-1,'original + 29 male voices for a male NPC');
     check(vrows()[0].children[0].firstChild.textContent==='Original voice (as Actor Builder made it)','original voice first');
     check(vsel() && vsel().children[0].firstChild.textContent==='Nord (male)' && vsel().textContent.indexOf('suggested for Nord')!==-1,'Nord race pre-selects MaleNord, tagged as suggested');
     check(vpick('Even Toned (male)').textContent.indexOf('current')!==-1,'current voice tagged');
     check(vsel().children[1].textContent==='Balgruuf the Greater and 40 more' && vsel().children[2].textContent==='Vanilla follower lines' && vsel().children[3].textContent==='500' && vsel().children[4].textContent==='MaleNord' && vsel().children[5].textContent==='Skyrim.esm','columns: used by, follower lines, recorded lines, record, from');
     check(id('voice-detail').textContent.indexOf('.\nSuggested for Nord')!==-1 && id('voice-page').textContent.indexOf('SkyrimNet')===-1,'suggestion on its own line; no SkyrimNet mention');
-    vpick('Drunk (male)').click();check(id('voice-play').disabled && id('voice-detail').textContent.indexOf('No recorded lines found')!==-1,'no sample for a voice without recorded lines');
+    vpick('Drunk (male)').click();check(popBtn(2).textContent==='\u25B6 Play sample' && popBtn(2).disabled && popBtn(2).getAttribute('data-tip')==='No recorded lines to play.' && !popBtn().disabled && id('voice-detail').textContent.indexOf('No recorded lines found')!==-1,'no sample for a voice without recorded lines');
     // 0.7.74: a voice with lines but no greetings / everyday lines is marked; extra voices show the game's follower lists.
     frame.npcbVoiceInfo(JSON.stringify(vinfo(0,false,'MaleEvenToned',[{key:'@Skyrim.esm|0AZURA',record:'FemaleUniqueAzura?',group:6,plugin:'Skyrim.esm',users:'Azura',lines:13,everyday:0},
       {key:'@Skyrim.esm|0ULF',record:'MaleUniqueUlfric',group:5,plugin:'Skyrim.esm',users:'Ulfric Stormcloak',lines:400,everyday:20}])));
@@ -191,33 +210,33 @@ document.getElementById('menu').onload = function () {
     // 0.7.75: a voice whose lines all sit in a compressed archive cannot be sampled (red note, Play greyed), but can be applied.
     frame.npcbVoiceInfo(JSON.stringify(vinfo(0,false,'MaleEvenToned',[{key:'@Lucien.esp|000D62',record:'LucienVoice',group:6,plugin:'Lucien.esp',users:'Lucien',lines:4000,everyday:30,compressed:true}])));
     var lu=vpick('LucienVoice');check(!!lu.children[3].querySelector('.no-sample'),'no-sample mark in the row');
-    lu.click();check(id('voice-play').disabled && id('voice-detail').querySelector('.danger').textContent.indexOf('compressed archive')!==-1 && !id('voice-apply').disabled,'compressed voice: Play greyed, red reason, Apply still possible');
+    lu.click();check(popBtn(2).disabled && popBtn(2).getAttribute('data-tip').indexOf('compressed archive')!==-1 && id('voice-detail').querySelector('.danger').textContent.indexOf('compressed archive')!==-1 && !popBtn().disabled,'compressed voice: Play greyed, red reason, Apply still possible');
     check(warnTop(id('voice-detail')),'0.7.88: the red note sits under the voice name too');
     frame.npcbVoiceInfo(JSON.stringify(vinfo(0,false,'MaleEvenToned')));
-    vpick('Khajiit (male)').click();check(!id('voice-play').disabled && id('voice-apply').textContent==='Apply:Khajiit (male)','pick a row');
-    id('voice-play').click();check(sent[sent.length-1]==='1|8|voiceplay|0|MaleKhajiit' && id('voice-sample').textContent==='Loading a line…','Play sample asks the DLL for a line');
+    vpick('Khajiit (male)').click();check(!popBtn(2).disabled && popBtn().textContent==='Apply: Khajiit (male)','pick a row: Apply and Play sample in the box');
+    popBtn(2).click();check(popOpen(),'Play sample leaves the box open, so Apply is still there');check(sent[sent.length-1]==='1|8|voiceplay|0|MaleKhajiit' && id('voice-sample').textContent==='Loading a line…','Play sample asks the DLL for a line');
     frame.npcbVoicePlayed(JSON.stringify({ok:true,key:'MaleKhajiit',message:'Playing.',text:'Khajiit has wares, if you have coin.',file:'x.fuz'}));
     check(id('voice-sample').textContent==='Playing: “Khajiit has wares, if you have coin.”','the line\'s words are shown');
     frame.npcbVoicePlayed(JSON.stringify({ok:false,key:'MaleKhajiit',message:'No recorded lines found for this voice.'}));check(id('voice-sample').textContent==='No recorded lines found for this voice.','a refusal says why');
-    id('voice-stop').click();check(sent[sent.length-1]==='1|8|voicestop|-1|' && id('voice-sample').hidden,'Stop');
+    check(!id('voice-stop') && !id('voice-play') && popOpen(),'no Play / Stop buttons on the left any more; the box stays through the sample messages');
     id('voice-search').value='orc';id('voice-search').oninput();check(vrows().length===2,'search (picked row kept)');id('voice-search').value='';id('voice-search').oninput();
-    id('voice-table').querySelector('[data-sort="lines"]').click();check(vrows()[0].children[0].firstChild.textContent.indexOf('Original')===0 && vrows()[vrows().length-1].children[0].firstChild.textContent==='Drunk (male)','sort by recorded lines (original stays first)');
+    id('voice-table').querySelector('[data-sort="lines"]').click();check(vrows()[0].children[0].firstChild.textContent.indexOf('Original')===0 && vrows()[vrows().length-2].children[0].firstChild.textContent==='Drunk (male)','sort by recorded lines (original stays first)');
     id('voice-table').querySelector('[data-sort="name"]').click();
     var vtab=function(x,y){return !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);};
-    check(id('voice-apply').parentNode===id('npc-apply') && !id('npc-apply').hidden && vtab(id('voice-detail'),id('voice-table')) && id('voice-detail').parentNode===id('npc-info'),'0.7.129: Apply in its own frame under the left buttons, the info box above the list (top right)');
-    id('voice-apply').click();
+    check(noLeftApply() && vtab(id('voice-detail'),id('voice-table')) && id('voice-detail').parentNode===id('npc-info'),'no Apply frame on the left; 0.7.129: the info box above the list (top right)');
+    wait();vpick('Khajiit (male)').click();popBtn().click();
     check(sent[sent.length-1]==='1|8|voice|0|MaleKhajiit' && id('voice-feedback').textContent==='Working…','voice applies from the window, shared envelope');
     model.session='9';model.slots[12].race='Khajiit';frame.npcbReceive(JSON.stringify(model));
     id('rows').querySelectorAll('button')[12].click();oldBtn(4).click();
     frame.npcbVoiceInfo(JSON.stringify(vinfo(12,true,'FemaleYoungEager')));
-    check(vrows().length===20,'original + 19 female voices for a female NPC');
+    check(vrows().length===21,'original + 20 female voices for a female NPC');
     check(vsel().children[0].firstChild.textContent==='Khajiit (female)','Khajiit race pre-selects FemaleKhajiit');
     id('voice-back').click();check(sent[sent.length-1]==='1|9|voicestop|-1|' && !id('npc').hidden,'Back stops the sample and returns to the NPC');
     model.slots[12].race='Breton';model.session='10';frame.npcbReceive(JSON.stringify(model));
     id('rows').querySelectorAll('button')[12].click();oldBtn(4).click();
     frame.npcbVoiceInfo(JSON.stringify(vinfo(12,true,'FemaleYoungEager')));
     check(vsel().children[0].firstChild.textContent==='Young Eager (female)','no suggestion for Breton: current voice kept selected');
-    vpick('Original voice (as Actor Builder made it)').click();id('voice-apply').click();
+    vpick('Original voice (as Actor Builder made it)').click();popBtn().click();
     check(sent[sent.length-1]==='1|10|voice|12|Original','original voice request');
     id('voice-back').click();
     // The voice window's read-only commands (rows, samples) would shift the positional checks below: drop them.
@@ -306,7 +325,7 @@ document.getElementById('menu').onload = function () {
     check(srows.length===17 && snames.join('|')===snames.slice().sort(function(a,b){return a.toLowerCase()<b.toLowerCase()?-1:1;}).join('|') && snames.indexOf('Original (default)')!==-1,'17 styles, alphabetical, original tagged');
     var srow=function(label){return Array.prototype.filter.call(id('style-rows').children,function(tr){return sname(tr)===label;})[0];};
     check(srow('Archer').className==='selected' && srow('Archer').textContent.indexOf('current')!==-1,'current style selected and marked');
-    check(id('style-apply').disabled && id('style-apply').textContent==='Current:Archer','current style cannot be re-applied');
+    srow('Archer').click();check(popText()==='Already Archer.' && !popBtn(),'current style cannot be re-applied');srows=id('style-rows').children;
     var mage=srow('Mage').children;
     check(mage[2].textContent.indexOf('Magic › Staff')===0 && mage[2].textContent.indexOf('rarely')===-1 && mage[3].textContent==='Fights at range, backs off','Mage: prefers magic, keeps distance (dueling)');
     var ber=srow('Berserker').children;
@@ -347,7 +366,7 @@ document.getElementById('menu').onload = function () {
     check(spc.General.ck===4 && spc.Weapons.ck===6 && spc.Range.all.indexOf('Record: csMage from Skyrim.esm')!==-1 && spc.Range.all.indexOf('DATA flags 1')!==-1,'CK values toggle');
     frame.npcbOptions(JSON.stringify({page:{showCk:false}}));
     check(V.meter(0.5,1)==='●●●○○' && V.meter(20,10)==='●●●●●','meter scale');
-    var before=sent.length;srow('Dual wielder').click();id('style-apply').click();
+    var before=sent.length;srow('Dual wielder').click();popBtn().click();
     check(sent.length===before+1 && sent[sent.length-1]==='1|15|combatstyle|7|DualWielder' && !id('style-page').hidden && id('style-feedback').textContent==='Working…','style applies with the page open');
     model.result='Actor 7: combat style set to DualWielder.';model.slots[7].combatStyle='DualWielder';frame.npcbReceive(JSON.stringify(model));
     check(id('style-feedback').textContent==='' && id('feedback').textContent==='' && srow('Dual wielder').textContent.indexOf('current')!==-1,'0.7.129: no last-action line (Notification log only), current moves');
@@ -379,7 +398,7 @@ document.getElementById('menu').onload = function () {
     check(labels[0]==='Assassin' && labels[1]==='Barbarian (default)' && labels.join('|')===labels.slice().sort(function(a,b){return a.toLowerCase()<b.toLowerCase()?-1:1;}).join('|'),'alphabetical, Barbarian tagged default');
     var cur=Array.prototype.filter.call(crow,function(tr){return tr.className==='selected';})[0];
     check(cur && cur.textContent.indexOf('Conjurer')===0 && cur.textContent.indexOf('current')!==-1,'current class selected and marked');
-    check(id('class-apply').disabled && id('class-apply').textContent==='Current:Conjurer','current class cannot be re-applied');
+    cur.click();check(popText()==='Already Conjurer.' && !popBtn(),'current class cannot be re-applied');
     check(cur.children[1].textContent.indexOf('Summoner')===0 && cur.children[2].textContent==='Conjuration, Restoration, Alteration, Destruction' && cur.children[3].textContent==='H 33% · M 67% · S 0%' && cur.children[7].textContent==='Mage','description, best skills, split, pairing');
     check(cur.children[4].textContent==='…','numbers wait for live data');
     var live={slot:10,level:6,now:[],classes:[]};for(var n=0;n<21;n++)live.now.push(n<18?15:100);
@@ -413,7 +432,7 @@ document.getElementById('menu').onload = function () {
     check(id('class-search').placeholder==='Search' && !id('class-search').parentNode.matches('label') && id('class-count').parentNode.classList.contains('spell-filter-bar') && id('class-detail').textContent.indexOf('Suggested combat style')===-1,'0.7.129 (pic 3): Search is greyed text in the box; the count on the Filters row; no Suggested combat style line');
     id('class-preview-prev').click();check(id('class-detail').querySelector('.cpreview-head').textContent.indexOf('Thief stats')!==-1 && id('class-detail').querySelector('table.cpreview').textContent.indexOf('Sneak')!==-1,'0.7.128: ‹ goes back to Thief stats');
     id('class-preview-prev').click();
-    check(id('class-detail').querySelector('td.up')!==null && !id('class-apply').disabled && id('class-apply').textContent==='Apply:Elemental mage','panel marks gains; apply offered');
+    check(id('class-detail').querySelector('td.up')!==null,'panel marks gains');wait();Array.prototype.filter.call(id('class-rows').children,function(tr){return tr.children[0].firstChild.textContent==='Elemental mage';})[0].click();check(popText()==='Apply: Elemental mage' && !popBtn().disabled,'apply offered');
     check(id('class-detail').querySelector('.ability-note')===null,'no ability line when abilities add nothing');
     live.bonus=[];for(var bn=0;bn<21;bn++)live.bonus.push(bn===19?50:0);frame.npcbClassInfo(JSON.stringify(live));
     var an=id('class-detail').querySelector('.ability-note');
@@ -421,7 +440,7 @@ document.getElementById('menu').onload = function () {
     var my=Array.prototype.filter.call(id('class-rows').children,function(tr){return tr.children[0].firstChild.textContent==='Mystic';})[0];my.click();
     check(id('class-detail').querySelector('.caution')!==null,'Mystic note about attack spells');
     var nec=Array.prototype.filter.call(id('class-rows').children,function(tr){return tr.children[0].firstChild.textContent==='Necromancer';})[0];nec.click();
-    id('class-apply').click();
+    popBtn().click();
     check(sent[sent.length-1]==='1|17|class|10|Necromancer' && !id('class-page').hidden && id('class-feedback').textContent==='Working…','class applies with the page open');
     var before3=sent.length;model.result='Actor 10: class set to Necromancer.';model.slots[10]['class']='Necromancer';frame.npcbReceive(JSON.stringify(model));
     check(sent.length===before3 && pageSent[pageSent.length-1]==='1|17|classinfo|10|' && id('class-feedback').textContent==='' && id('feedback').textContent==='','0.7.129: no last-action line, data refreshed once');
@@ -506,10 +525,10 @@ document.getElementById('menu').onload = function () {
     check(preview.indexOf("Costs Actor '18 110 magicka per cast (base 133); dual cast about 308.")!==-1,'cost line with base and dual cast');
     check(preview.indexOf('maximum magicka')===-1,'no warning when affordable');
     check(frame.npcbValidation.skillNote(model.slots[18],{school:'Destruction',skill:20})==='','no note when skill is enough');
-    id('spell-preview-teach').click();
+    check(id('spell-preview-teach').disabled && popText()==='Teach: Fireball','one spell: Teach in the box at the row; the left button is for ticked spells');popBtn().click();
     check(sent[sent.length-2]==='1|19|teachspell|18|0001C789' || sent[sent.length-1]==='1|19|teachspell|18|0001C789','teach envelope');
     model.result='Taught Fireball to Actor 18.';model.slots[18].spells.known.push(['0001C789','Fireball',1,1]);frame.npcbReceive(JSON.stringify(model));
-    check(id('spell-preview-teach').disabled && id('spell-preview-teach').textContent.indexOf('Known:')===0,'known spell cannot be taught twice');
+    wait();Array.prototype.filter.call(id('spell-catalog').querySelectorAll('button.pick'),function(b){return b.textContent==='Fireball';})[0].click();check(id('spell-preview-teach').disabled && popText()==='Actor \'18 already knows Fireball.' && !popBtn(),'known spell cannot be taught twice');
     check(id('spell-catalog').textContent.indexOf('Known · Adept')!==-1,'known tag in catalog');
     // 0.7.65 spell sorting and filters.
     var cat0=[{id:'00012FCD',name:'Flames',school:'Destruction',av:20,level:'Novice',skill:0,desc:'A gout of fire.',ai:0,cost:14,conc:1,plugin:'Skyrim.esm',tome:'Spell Tome: Flames'},
@@ -562,7 +581,7 @@ document.getElementById('menu').onload = function () {
     // 0.7.129 (item 83, Q-R2-2): the spell's info pane sits top right with Hide spell / Hidden spells… along its bottom
     // edge; the Teach button is the picker's Apply, in its own frame under the left buttons; the list gets the full width.
     var tools82=id('spell-hide-one').parentNode, teach82=id('spell-preview-teach'), pane82=id('spell-pane');
-    check(tools82.className==='spell-side-tools' && tools82.previousSibling===id('spell-preview') && tools82.parentNode===pane82 && pane82.parentNode===id('npc-info') && id('spell-hidden-list').parentNode===tools82 && teach82.parentNode===id('apply-spells') && teach82.textContent==='Teach:Healing Hands','0.7.129: Hide / Hidden spells… at the bottom of the info pane (top right); Teach in the Apply frame');
+    check(tools82.className==='spell-side-tools' && tools82.previousSibling===id('spell-preview') && tools82.parentNode===pane82 && pane82.parentNode===id('npc-info') && id('spell-hidden-list').parentNode===tools82 && teach82.parentNode===id('apply-spells') && teach82.textContent==='Teach:(tick spells)' && teach82.disabled,'0.7.129: Hide / Hidden spells… at the bottom of the info pane (top right); Teach (for ticked spells) in the frame under the left buttons');
     var pr82=pane82.getBoundingClientRect(), hr82=id('spell-hide-one').getBoundingClientRect(), lr82=id('spell-hidden-list').getBoundingClientRect(), cr82=id('spell-catalog').getBoundingClientRect(), tr82=teach82.getBoundingClientRect(), sd82=doc.querySelector('#npc .npc-side').getBoundingClientRect();
     check(pr82.bottom<=cr82.top && Math.abs(hr82.top-lr82.top)<1 && hr82.bottom<=pr82.bottom && tr82.right<=sd82.right && tr82.top>doc.querySelector('#npc .npc-side-box').getBoundingClientRect().bottom && cr82.left<sd82.right,'0.7.129: pane above the list, its buttons side by side inside it, Teach under the left buttons, the list as wide as the page');
     id('spell-hide-one').click();
@@ -600,13 +619,14 @@ document.getElementById('menu').onload = function () {
     var tickOf=function(name){return pickBtn(name).parentNode.querySelector('input.spell-tick');};
     check(!id('spell-untick').hidden && id('spell-untick').parentNode===id('spell-more').parentNode && id('spell-untick').parentNode.lastChild===id('spell-untick'),'0.7.131 item 89: Untick all on the Filters row, last (far right), shown greyed');
     check(id('spell-catalog').querySelectorAll('input.spell-tick').length===5 && tickOf('Fireball').disabled && !tickOf('Flames').disabled && id('spell-untick').disabled,'a tick box on every row; a known spell cannot be ticked');
-    var beforeT=sent.length;pickBtn('Flames').dispatchEvent(new frame.MouseEvent('dblclick',{bubbles:true}));
+    var beforeT=sent.length;wait();pickBtn('Flames').click();check(sent.length===beforeT && popText()==='Teach: Flames','one click on a spell only offers it');pickBtn('Flames').click();
     check(sent.length===beforeT+1 && sent[sent.length-1]==='1|19|teachspell|18|00012FCD' && id('spells-feedback').textContent==='Working…','double-click teaches the spell');
     sAns("Taught Flames to Actor '18.",['00012FCD','Flames',1,1]);
     check(id('spells-feedback').textContent==='' && tickOf('Flames').disabled,'0.7.129: no last-action line; now known');
-    pickBtn('Oakflesh').click();beforeT=sent.length;
+    wait();pickBtn('Oakflesh').click();frame.npcbEscape();beforeT=sent.length;
     pickBtn('Oakflesh').dispatchEvent(new frame.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-    check(sent.length===beforeT+1 && sent[sent.length-1]==='1|19|teachspell|18|0A000802','Enter teaches the picked spell');
+    check(sent.length===beforeT && popText()==='Teach: Oakflesh' && doc.activeElement===popBtn(),'Enter on a spell opens its box, nothing taught yet');popBtn().click();
+    check(sent.length===beforeT+1 && sent[sent.length-1]==='1|19|teachspell|18|0A000802','Enter again teaches the picked spell');
     sAns("Taught Oakflesh to Actor '18.",['0A000802','Oakflesh',1,1]);
     beforeT=sent.length;id('spell-search').dispatchEvent(new frame.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     check(sent.length===beforeT,'Enter in the search box teaches nothing');
@@ -637,7 +657,7 @@ document.getElementById('menu').onload = function () {
     check(id('spells-feedback').textContent.indexOf('2 spells are hidden')===0 && id('spell-untick').disabled && id('spell-hide-one').textContent.indexOf('Hide 2')===-1,'0.7.88: says how many; the ticks are gone with them');
     model.hiddenSpells=[];frame.npcbReceive(JSON.stringify(model));
     // 0.7.90 (user 2026-11-25, bug): with spells ticked and no row picked, "Teach N spells" still shows.
-    check(id('spell-preview').textContent.indexOf('Pick a spell')===0 && id('spell-preview-teach').disabled && id('spell-preview-teach').textContent==='Teach:(pick a spell)','0.7.90 (0.7.129: greyed): no row picked, nothing ticked: Teach greyed');
+    check(id('spell-preview').textContent.indexOf('Pick a spell')===0 && id('spell-preview-teach').disabled && id('spell-preview-teach').textContent==='Teach:(tick spells)','0.7.90 (0.7.129: greyed): no row picked, nothing ticked: Teach greyed');
     // 0.7.94 (roadmap: check the NPC's own Teach spells… list for the Group Edit scroll bug): a tick keeps the scroll.
     var sc94=id('spell-catalog');sc94.style.maxHeight='30px';
     if (sc94.scrollHeight>sc94.clientHeight+10) {
@@ -655,29 +675,29 @@ document.getElementById('menu').onload = function () {
     model.slots[18].spells.known=[['0001C789','Fireball',1,1]];model.result='';frame.npcbReceive(JSON.stringify(model));
     // 0.7.90 (user 2026-11-25): a known spell's row is greyed (no tick), still clickable to read it; double-click teaches nothing.
     check(pickBtn('Fireball').parentNode.className.indexOf('known')!==-1 && tickOf('Fireball').disabled && pickBtn('Oakflesh').parentNode.className.indexOf('known')===-1 && !tickOf('Oakflesh').disabled,'0.7.90: known rows greyed, the others not');
-    pickBtn('Fireball').click();
-    check(id('spell-preview').querySelector('h3').textContent==='Fireball' && id('spell-preview-teach').textContent==='Known:Fireball' && id('spell-preview-teach').disabled && pickBtn('Fireball').parentNode.className.indexOf('picked')!==-1,'0.7.90: a greyed row can be clicked to read its description');
-    beforeT=sent.length;pickBtn('Fireball').dispatchEvent(new frame.MouseEvent('dblclick',{bubbles:true}));check(sent.length===beforeT,'0.7.90: double-clicking a known spell teaches nothing');
+    wait();pickBtn('Fireball').click();
+    check(id('spell-preview').querySelector('h3').textContent==='Fireball' && popText()==='Actor \'18 already knows Fireball.' && !popBtn() && id('spell-preview-teach').disabled && pickBtn('Fireball').parentNode.className.indexOf('picked')!==-1,'0.7.90: a greyed row can be clicked to read its description');
+    beforeT=sent.length;wait();pickBtn('Fireball').click();pickBtn('Fireball').click();check(sent.length===beforeT && popOpen(),'0.7.90: double-clicking a known spell teaches nothing');
     check(id('spell-hideKnown') && !id('spell-hideKnown').classList.contains('on'),'0.7.90: the Filters… option that hides known spells stays');
     // 0.7.90 (user 2026-11-25): Unlearn all… on the Spells page, after a second question.
     model.slots[18].spells.known=[['0001C789','Fireball',0,1],['00012FCD','Flames',1,1],['0001A4CC','Telekinesis',1,1]];model.result='';frame.npcbReceive(JSON.stringify(model));
     id('spells-back').click();
-    check(!id('spells-unlearn').hidden && !id('spells-unlearn').disabled && id('spells-unlearn').textContent==='Unlearn all…' && id('spells-unlearn-confirm').hidden && (id('spells-teach').compareDocumentPosition(id('spells-unlearn'))&4),'0.7.90: Unlearn all… sits next to Teach spells…');
+    check(!id('spells-unlearn').hidden && !id('spells-unlearn').disabled && id('spells-unlearn').textContent==='Unlearn all…' && (id('spells-teach').compareDocumentPosition(id('spells-unlearn'))&4),'0.7.90: Unlearn all… sits next to Teach spells…');
     beforeT=sent.length;id('spells-unlearn').click();
-    check(sent.length===beforeT && !id('spells-unlearn-confirm').hidden && id('spells-unlearn-text').textContent==="Remove all 2 spells from Actor '18? This can’t be undone." && !id('spells-unlearn-stay').hidden && id('spells-unlearn-stay').textContent==='1 spell from its own record or another mod stays.','0.7.90: Unlearn all asks first, with the count and the name; record spells are not counted and stay');
-    id('spells-unlearn-no').click();check(sent.length===beforeT && id('spells-unlearn-confirm').hidden,'0.7.90: No removes nothing');
+    check(sent.length===beforeT && !id('confirmation').hidden && id('confirm-title').textContent==="Remove all 2 taught spells from Actor '18?" && id('confirm-description').textContent.indexOf('1 spell from its own record or another mod stays.')!==-1 && id('apply').textContent==='Yes, remove 2' && doc.activeElement===id('cancel'),'0.7.90: Unlearn all asks first, with the count and the name; record spells are not counted and stay');
+    id('cancel').click();check(sent.length===beforeT && id('confirmation').hidden,'0.7.90: Cancel removes nothing');
     id('spells-unlearn').click();
     frame.Date.now=function(){return realNow()+4500;};frame.npcbEscape();
-    check(id('spells-unlearn-confirm').hidden && !id('spells').hidden && !id('npc').hidden && sent.length===beforeT,'0.7.90: Esc first cancels the question, stays on the Spells page');
-    id('spells-unlearn').click();id('spells-unlearn-yes').click();
-    check(sent.length===beforeT+1 && sent[sent.length-1]==='1|19|removespell|18|00012FCD' && id('spells-progress').textContent==='Working 1 / 2…' && id('spells-unlearn-confirm').hidden && id('spells-unlearn').disabled,'0.7.90: Yes removes them one after another (the existing Remove)');
+    check(id('confirmation').hidden && !id('spells').hidden && !id('npc').hidden && sent.length===beforeT,'0.7.90: Esc first cancels the question, stays on the Spells page');
+    id('spells-unlearn').click();id('apply').click();
+    check(sent.length===beforeT+1 && sent[sent.length-1]==='1|19|removespell|18|00012FCD' && id('spells-progress').textContent==='Working 1 / 2…' && id('confirmation').hidden && id('spells-unlearn').disabled,'0.7.90: Yes removes them one after another (the existing Remove)');
     model.slots[18].spells.known=model.slots[18].spells.known.filter(function(k){return k[0]!=='00012FCD';});sAns("Removed Flames from Actor '18.");
     check(sent[sent.length-1]==='1|19|removespell|18|0001A4CC' && id('spells-progress').textContent==='Working 2 / 2…','0.7.90: second spell sent');
     model.slots[18].spells.known=model.slots[18].spells.known.filter(function(k){return k[0]!=='0001A4CC';});sAns("Removed Telekinesis from Actor '18.");
     check(id('spells-progress').textContent==='' && id('spells-feedback').textContent==='' && id('spells-unlearn').disabled && id('spells-known').textContent.indexOf('Flames')===-1,'0.7.90: one line per spell; nothing left to unlearn');
     model.slots[18].spells.known=[['0001C789','Fireball',1,1]];model.result='';frame.npcbReceive(JSON.stringify(model));
     check(!id('spells-unlearn').disabled,'0.7.90: Unlearn all… again with a learned spell');
-    id('spells-teach').click();check(id('spells-unlearn').hidden && id('spells-unlearn-confirm').hidden,'0.7.90: Unlearn all… is on the known spells view only');
+    id('spells-teach').click();check(id('spells-unlearn').hidden,'0.7.90: Unlearn all… is on the known spells view only');
     cycleTo('spell-sort','school');id('spell-more').click();check(id('spell-panel').hidden,'filters close again');
     frame.npcbSpellCatalog(JSON.stringify(cat0));
     id('tab-stats').click();check(id('spells').hidden && !id('panel-stats').hidden,'back to stats tab');
@@ -727,13 +747,16 @@ document.getElementById('menu').onload = function () {
     trs[0].click();check(!id('behaviour-dialog').hidden && id('bd-title').textContent.indexOf('Aggression')===0 && id('behaviour-dialog').parentNode===id('npc-pages') && id('npc-aggression').className==='active','Q3: the aggression choices open as a picker in the tab (button lit)');
     check(id('bd-about').textContent.indexOf('Whom this NPC attacks')===0,'category explained');
     check(id('bd-options').children.length===4 && id('bd-options').children[1].textContent.indexOf('Aggressive (current)')===0,'all options listed, current marked');
-    check(id('bd-apply').disabled,'nothing to apply until a different option is picked');
+    check(!popOpen() && noLeftApply(),'nothing to apply until an option is clicked; no Apply on the left');id('bd-options').children[1].click();check(popText()==='Already Aggressive.' && !popBtn(),'the current option: the box says so');
     id('bd-options').children[2].click();
     check(!id('bd-select') && id('behaviour-dialog').querySelectorAll('select').length===0,'no dropdown in the behaviour popup (0.7.40)');
-    check(id('bd-options').children[2].className.indexOf('chosen')!==-1 && id('bd-options').children[2].getAttribute('aria-checked')==='true' && !id('bd-warning').hidden,'clicking an option selects it; very aggressive warning');
-    var before5=sent.length;id('bd-apply').click();
-    check(sent.length===before5 && id('bd-apply').textContent==='I understand: apply' && !id('behaviour-dialog').hidden,'first apply only arms the warning');
-    id('bd-apply').click();
+    check(id('bd-options').children[2].className.indexOf('chosen')!==-1 && id('bd-options').children[2].getAttribute('aria-checked')==='true' && id('race-pop').querySelector('.danger').textContent.indexOf('Warning: Very aggressive NPCs attack guards')===0,'clicking an option selects it; very aggressive: the red warning is in the box');
+    var before5=sent.length;id('bd-options').children[2].click();
+    check(sent.length===before5 && popBtn().textContent==='I understand, apply: Very aggressive' && !id('behaviour-dialog').hidden,'a double-click on a warned option applies nothing: the box with the warning stays');
+    check(noLeftApply() && id('race-pop').contains(popBtn()),'was item 102: Personality Apply sits in the box at the option, no frame under the left panel');
+    check(popBtn().classList.contains('warn-glow') && frame.getComputedStyle(popBtn()).animationName==='scab-warn-glow','item 113: the "I understand, apply:" button glows red');
+    wait();popBtn().click();
+    check(!popOpen(),'item 113: the red glow ends (the box closes) once the warned choice is applied');
     check(sent[sent.length-1]==='1|21|personality|17|A2' && id('behaviour-dialog').hidden,'personality envelope, popup closes, menu stays open');
     check(id('feedback').textContent==='Working…','working shown, no close message');
     model.result='Actor 17: Aggression is now Very aggressive.';model.slots[17].behaviour=beh({av:[2,3,0,2]});model.slots[17].behaviourChoice='P0A2C3M0S2';frame.npcbReceive(JSON.stringify(model));
@@ -741,13 +764,13 @@ document.getElementById('menu').onload = function () {
     model.result='';frame.npcbReceive(JSON.stringify(model));
     id('panel-behaviour').querySelectorAll('tr')[1].click();
     check(doc.activeElement===id('bd-options').querySelector('li.chosen'),'the current option has keyboard focus');
-    id('bd-options').children[1].onkeydown({key:'Enter'});
-    check(id('bd-options').children[1].className.indexOf('chosen')!==-1,'Enter picks an option');id('bd-apply').click();
+    id('bd-options').children[1].dispatchEvent(new frame.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    check(id('bd-options').children[1].className.indexOf('chosen')!==-1 && popText()==='Apply: Cautious' && doc.activeElement===popBtn(),'Enter picks an option and opens its box');popBtn().click();
     check(sent[sent.length-1]==='1|21|personality|17|C1','confidence applies without a warning');
     model.result='ok';frame.npcbReceive(JSON.stringify(model));model.result='';frame.npcbReceive(JSON.stringify(model));
     oldBtn(7).click();
-    check(id('bd-options').children.length===3 && id('bd-apply').textContent==='Apply when the menu closes' && id('bd-title').textContent.indexOf('Survival')===0,'survival popup from the Survival… button');
-    id('bd-options').children[2].click();id('bd-apply').click();
+    check(id('bd-options').children.length===3 && id('bd-options').querySelector('li.chosen').textContent.indexOf('(current)')!==-1 && noLeftApply() && id('bd-title').textContent.indexOf('Survival')===0,'survival popup from the Survival… button');
+    id('bd-options').children[2].click();check(popText()==='Apply when the menu closes: Mortal','survival: the box says when it applies');popBtn().click();
     check(sent[sent.length-1]==='1|21|survival|17|3','survival envelope');
     model.result='Actor 17: survival becomes Mortal when you close the menu.';model.slots[17].survivalPending=3;frame.npcbReceive(JSON.stringify(model));
     check(id('npc-summary-lines').textContent.indexOf('Pending: Survival Mortal when the menu closes')!==-1,'pending survival shown in the summary');
@@ -841,15 +864,15 @@ document.getElementById('menu').onload = function () {
     var gvinfo=function(slot,female){var vs=[{key:'Original',record:'x',group:-1,plugin:'NPCBuilder.esp',users:'',lines:9,everyday:3}];V.voices.forEach(function(v){if(!!v[1]===female)vs.push({key:v[0],record:v[0],group:v[2],plugin:'Skyrim.esm',users:'',lines:9,everyday:3});});return {slot:slot,female:female,indexing:false,current:'',voices:vs};};
     var gvpick=function(label){return Array.prototype.filter.call(id('voice-rows').children,function(tr){return tr.children[0].firstChild.textContent===label;})[0];};
     id('group-voice-male').click();
-    check(!id('voice-page').hidden && id('race-page').hidden && pageSent[pageSent.length-1]==='1|40|voiceinfo|0|' && id('group-voice-male').className==='active' && id('voice-apply').parentNode===id('npc-apply'),'male NPCs: the voice table inside the tab, its Apply in the Apply frame');
+    check(!id('voice-page').hidden && id('race-page').hidden && pageSent[pageSent.length-1]==='1|40|voiceinfo|0|' && id('group-voice-male').className==='active' && noLeftApply(),'male NPCs: the voice table inside the tab, no Apply on the left');
     frame.npcbVoiceInfo(JSON.stringify(gvinfo(0,false)));gvpick('Nord (male)').click();
-    check(id('voice-apply').textContent==='Apply to 1:Nord (male)' && id('voice-rows').textContent.indexOf('current')===-1,'group Apply names how many (two lines)');
-    id('voice-apply').click();
+    check(popBtn().textContent==='Apply to 1: Nord (male)' && id('voice-rows').textContent.indexOf('current')===-1,'group Apply names how many (two lines)');
+    popBtn().click();
     check(!id('voice-page').hidden && lastSent()==='1|40|voice|0|MaleNord' && id('group-progress').textContent==='Working 1 / 1…','0.7.131 (Q-R3-2): the voice table stays open; the male NPC gets the voice');
     frame.npcbReceive(JSON.stringify(model));
     check(lastSent()==='1|40|voice|0|MaleNord','a poll with an older answer does not advance the batch');
     answer("Actor '0: voice set to MaleNord.");
-    id('group-voice-female').click();frame.npcbVoiceInfo(JSON.stringify(gvinfo(12,true)));gvpick('Nord (female)').click();id('voice-apply').click();
+    id('group-voice-female').click();frame.npcbVoiceInfo(JSON.stringify(gvinfo(12,true)));gvpick('Nord (female)').click();popBtn().click();
     check(lastSent()==='1|40|voice|12|FemaleNord','first female NPC gets the female voice');
     answer("Actor '12: voice set to FemaleNord.");answer('That voice is not available for this NPC. No voice changed.');
     check(id('group-progress').textContent==='' && id('group-results-edit').children[0].className==='fail' && id('group-results-edit').children[0].textContent.indexOf("Actor '13: That voice")===0,'refusal listed in red with the NPC name');
@@ -858,15 +881,15 @@ document.getElementById('menu').onload = function () {
     beforeG=sent.length;id('tab-combat').click();
     check(id('details').querySelectorAll('select').length===0 && id('group-class').tagName==='BUTTON' && id('group-style').tagName==='BUTTON' && id('group-class').textContent==='Class…','class and style are buttons, not dropdowns');
     check(!id('class-page').hidden && id('group-class').className==='active' && pageSent[pageSent.length-1]==='1|40|classinfo|0|' && id('class-sub').textContent.indexOf('GROUP EDIT · 3 NPCS')===0,'0.7.131: Combat opens on Class, lit (numbers for the first NPC)');
-    check(id('class-apply').disabled && id('class-rows').textContent.indexOf('current')===-1,'nothing picked, no "current" tag in group mode');
+    check(!popOpen() && noLeftApply() && id('class-rows').textContent.indexOf('current')===-1,'nothing picked, no "current" tag in group mode');
     var gcpick=function(label){return Array.prototype.filter.call(id('class-rows').children,function(tr){return tr.children[0] && tr.children[0].firstChild && tr.children[0].firstChild.textContent===label;})[0];};
     gcpick(frame.npcbValidation.classLabel('Conjurer')).click();
-    check(id('class-apply').textContent==='Apply to 3:'+frame.npcbValidation.classLabel('Conjurer') && !id('class-apply').disabled && id('class-detail').textContent.indexOf('the first selected NPC')!==-1,'group Apply names how many');
+    check(popText()==='Apply to 2 of 3: '+frame.npcbValidation.classLabel('Conjurer') && id('class-detail').textContent.indexOf('the first selected NPC')!==-1,'group Apply names how many');
     frame.npcbReceive(JSON.stringify(model));check(!id('class-page').hidden,'a poll keeps the group class window open');
-    beforeG=sent.length;id('class-apply').click();
-    check(!id('class-page').hidden && sent.length===beforeG+1 && lastSent()==='1|40|class|0|Conjurer' && id('group-results-edit').textContent.indexOf("Actor '13: already has that class.")!==-1 && id('class-apply').disabled,'0.7.131 (Q-R3-2): the class table stays open (Apply waits); the batch skips an NPC that already has it');
+    beforeG=sent.length;popBtn().click();
+    check(!id('class-page').hidden && sent.length===beforeG+1 && lastSent()==='1|40|class|0|Conjurer' && id('group-results-edit').textContent.indexOf("Actor '13: already has that class.")!==-1 && !popOpen() && (gcpick('Assassin').click(),popText()==='Wait until the last change is done.' && !popBtn()),'0.7.131 (Q-R3-2): the class table stays open (the box says wait); the batch skips an NPC that already has it');
     answer("Actor '0: class set to Conjurer.");answer("Actor '12: class set to Conjurer.");
-    check(id('group-progress').textContent==='' && !id('class-page').hidden && !id('class-apply').disabled,'class batch done; the table is still open');
+    check(id('group-progress').textContent==='' && !id('class-page').hidden && (wait(),gcpick('Assassin').click(),popText()==='Apply to 3: Assassin'),'class batch done; the table is still open');frame.npcbEscape();
     frame.Date.now=function(){return realNow()+25000;};frame.npcbEscape();
     check(id('class-page').hidden && !id('group').hidden && id('npc').hidden,'0.7.131: Esc in a Group edit picker goes back to the selection');
     id('group-edit').click();
@@ -875,18 +898,18 @@ document.getElementById('menu').onload = function () {
     check(!id('style-page').hidden && id('class-page').hidden && pageSent[pageSent.length-1]==='1|40|styleinfo|0|' && id('group-style').className==='active','style table inside the Combat tab');
     sty.slot=0;frame.npcbStyleInfo(JSON.stringify(sty));
     var gspick=function(label){return Array.prototype.filter.call(id('style-rows').children,function(tr){return tr.children[0] && tr.children[0].firstChild && tr.children[0].firstChild.textContent===label;})[0];};
-    check(id('style-rows').textContent.indexOf('current')===-1 && id('style-apply').disabled,'no style picked yet');
+    check(id('style-rows').textContent.indexOf('current')===-1 && !popOpen() && noLeftApply(),'no style picked yet');
     gspick(V.combatStyleLabel('Mage')).click();
-    check(id('style-apply').textContent==='Apply to 3:'+V.combatStyleLabel('Mage') && id('style-detail').textContent.indexOf('than now')===-1 && id('style-detail').querySelector('.cpreview-head'),'group Apply; the paged data (no "compared with now" for several NPCs)');
-    id('style-apply').click();
+    check(popText()==='Apply to 3: '+V.combatStyleLabel('Mage') && id('style-detail').textContent.indexOf('than now')===-1 && id('style-detail').querySelector('.cpreview-head'),'group Apply; the paged data (no "compared with now" for several NPCs)');
+    popBtn().click();
     check(!id('style-page').hidden && lastSent()==='1|40|combatstyle|0|Mage' && id('group-progress').textContent==='Working 1 / 3…','combat style batch for all three; the table stays');
     answer('ok');answer('ok');answer('ok');check(id('group-progress').textContent==='','style batch done');
     // 0.7.89 (user 2026-11-24): Group Edit opens the Follower & relationship window for the selected NPCs.
     id('tab-follower').click();
     check(!id('follower-page').hidden && id('follower-page').parentNode===id('npc-pages') && id('group-recruit') && id('group-recruit').textContent.indexOf('Recruit (')===0 && id('dock-follower').hidden && id('fp-rank-rows').children.length===9,'0.7.131: Follower opens the follower page inside the tab; the group orders in the left column');
     check(fpRow('Acquaintance').className.indexOf('selected')===0 && fpRow('Acquaintance').querySelector('.tag').textContent==='all of them now' && id('fp-rank-note').textContent.indexOf('Now: Acquaintance (3).')!==-1,'the rank they all have is marked');
-    beforeG=sent.length;fpRow('Ally').click();
-    check(lastSent()==='1|40|social|0|F0M0R3' && id('fp-progress').textContent==='Working 1 / 3…' && id('fp-follower').disabled,'0.7.89: a row sends the rank for each NPC, one after another; the window waits');
+    beforeG=sent.length;fpRow('Ally').click();check(sent.length===beforeG && popText()==='Save for 3: Ally' && noLeftApply(),'Group edit relationship: a click only offers it, with the count');popBtn().click();
+    check(lastSent()==='1|40|social|0|F0M0R3' && id('fp-progress').textContent==='Working 1 / 3…' && id('fp-follower').disabled,'0.7.89: its button sends the rank for each NPC, one after another; the window waits');
     answer('a');check(lastSent()==='1|40|social|12|F0M0R3','then the next NPC');answer('b');answer('c');
     check(id('fp-progress').textContent==='' && id('group-results-edit').textContent.indexOf('Relationship with you: Ally (applies when you close the menu) (3 NPCs)')!==-1 && !id('fp-follower').disabled && !id('follower-page').hidden,'rank batch done with its heading; the window stays');
     model.slots[0].pendingSocial='F0M0R3';frame.npcbReceive(JSON.stringify(model));
@@ -916,35 +939,35 @@ document.getElementById('menu').onload = function () {
     gbt.children[0].click();
     check(!id('behaviour-dialog').hidden && id('behaviour-dialog').parentNode===id('npc-pages') && id('group-aggression').className==='active' && id('bd-title').textContent==='Aggression: 3 selected NPCs' && id('bd-note').textContent==='Now: Aggressive (2), Unaggressive (1).' && id('bd-options').children.length===4,'0.7.131: a row opens the choices inside the tab (lit on the left) for all of them');
     id('bd-options').children[2].click();
-    beforeG=sent.length;id('bd-apply').click();
-    check(sent.length===beforeG && id('bd-apply').textContent==='I understand: apply' && !id('bd-warning').hidden,'very aggressive needs a second click');
-    id('bd-apply').click();
-    check(!id('behaviour-dialog').hidden && id('bd-apply').disabled && lastSent()==='1|40|personality|0|A2' && id('group-progress').textContent==='Working 1 / 3…','0.7.131 (Q-R3-2): personality batch for the three; the choices stay open');
+    beforeG=sent.length;id('bd-options').children[2].click();
+    check(sent.length===beforeG && popBtn().textContent==='I understand, apply to 3: Very aggressive' && id('race-pop').querySelector('.danger').textContent.indexOf('as their leader')!==-1,'very aggressive: a double-click applies nothing, the box shows the warning');
+    wait();popBtn().click();
+    check(!id('behaviour-dialog').hidden && !popOpen() && (id('bd-options').children[0].click(),popText()==='Wait until the last change is done.' && !popBtn()) && lastSent()==='1|40|personality|0|A2' && id('group-progress').textContent==='Working 1 / 3…','0.7.131 (Q-R3-2): personality batch for the three; the choices stay open');
     answer('ok');check(lastSent()==='1|40|personality|12|A2','then the next NPC');answer('ok');answer('ok');
     check(id('group-progress').textContent==='' && id('group-results-edit').textContent.indexOf('Aggression: Very aggressive (3 NPCs)')!==-1 && !id('behaviour-dialog').hidden && id('bd-title').textContent.indexOf('Aggression')===0,'behaviour batch done with its heading; the choices are drawn again');
     gbt=id('group-behaviour-table');gbt.children[1].click();
-    check(id('bd-options').querySelector('li.chosen').textContent.indexOf('Brave (all of them now)')===0 && id('bd-apply').disabled,'same value for all: marked, Apply off until another is picked');
-    id('bd-options').children[4].click();check(id('bd-apply').textContent==='Apply to 3' && !id('bd-apply').disabled,'pick Foolhardy');
-    id('bd-apply').click();check(lastSent()==='1|40|personality|0|C4','confidence batch');answer('ok');answer('ok');answer('ok');
+    check(id('bd-options').querySelector('li.chosen').textContent.indexOf('Brave (all of them now)')===0 && !popOpen() && (id('bd-options').querySelector('li.chosen').click(),popText()==='All 3 are already Brave.' && !popBtn()),'same value for all: marked, nothing to apply until another is picked');
+    id('bd-options').children[4].click();check(popText()==='Apply to 3: Foolhardy' && !popBtn().disabled && noLeftApply(),'pick Foolhardy');
+    popBtn().click();check(lastSent()==='1|40|personality|0|C4','confidence batch');answer('ok');answer('ok');answer('ok');
     model.slots[13].behaviour=beh({dead:1});frame.npcbReceive(JSON.stringify(model));
     id('tab-behaviour').click();id('tab-combat').click();
     check(id('group-survival').getAttribute('data-tip').indexOf('Now: Essential (2), 1 dead or unreadable.')!==-1,'dead NPCs counted apart');
     id('group-survival').click();Array.prototype.filter.call(id('bd-options').children,function(li){return li.textContent.indexOf('Mortal')===0;})[0].click();
-    check(id('bd-apply').textContent==='Apply to 3 when the menu closes' && !id('bd-caution').hidden && id('group-survival').className==='active' && id('behaviour-dialog').parentNode===id('npc-pages') && id('style-page').hidden,'survival applies when the menu closes (inside the Combat tab, lit)');
-    id('bd-apply').click();
+    check(popText()==='Apply to 2 of 3 when the menu closes: Mortal' && !id('bd-caution').hidden && id('group-survival').className==='active' && id('behaviour-dialog').parentNode===id('npc-pages') && id('style-page').hidden,'survival applies when the menu closes (inside the Combat tab, lit)');
+    popBtn().click();
     check(lastSent()==='1|40|survival|0|3' && id('group-results-edit').textContent.indexOf("Actor '13: behaviour cannot be changed right now")!==-1,'survival batch skips the dead NPC with a reason');
     answer('ok');answer('ok');check(id('group-progress').textContent==='','survival batch done');
-    model.slots[13].behaviour=null;frame.npcbReceive(JSON.stringify(model));
+    model.slots[13].behaviour=null;[0,12,13].forEach(function(i){model.slots[i].canSpells=true;}); // as the DLL sends for a ready Actor
+    frame.npcbReceive(JSON.stringify(model));
     id('tab-behaviour').click();gbt=id('group-behaviour-table');gbt.children[1].click();frame.Date.now=function(){return realNow()+27000;};frame.npcbEscape();
     check(id('behaviour-dialog').hidden && !id('npc').hidden && id('npc-name').textContent==='Edit 3 selected Actors','Esc closes the choices, stays in Group edit');
     id('tab-spells').click();
     frame.npcbSpellCatalog(JSON.stringify([{id:'00012FCD',name:'Flames',school:'Destruction',av:20,level:'Novice',skill:0,desc:'Fire.',ai:0,cost:14,conc:1,plugin:'Skyrim.esm',tome:'x'}]));
     check(id('gspell-sort').className.indexOf('cycle')!==-1 && id('gspell-school').className.indexOf('cycle')!==-1 && id('gspell-count').parentNode===id('gspell-teach-hint') && id('gspell-count').textContent.indexOf('Showing ')===0 && id('gspell-castable').textContent.indexOf('every selected NPC')!==-1 && id('gspell-more').nextSibling===id('gspell-clear') && id('gspell-untick').parentNode===id('gspell-more').parentNode,'0.7.131: Group edit has the Actor page\u2019s cycle buttons, filter row and inline count');
-    check(id('group-teach').className==='active' && !id('gpanel-top').hidden && id('gspell-hide-ticked').parentNode.parentNode===id('gpanel-top') && !id('npc-apply').hidden && id('gspell-teach').parentNode===id('apply-gspells') && doc.querySelector('#npc .npc-grid').className.indexOf('fixed-info')!==-1,'0.7.131: Teach spells lit; info pane top right with Hide tools; Teach in the Apply frame');
+    check(id('group-teach').className==='active' && !id('gpanel-top').hidden && id('gspell-hide-ticked').parentNode.parentNode===id('gpanel-top') && !id('npc-apply').hidden && id('gspell-teach').parentNode===id('apply-gspells') && doc.querySelector('#npc .npc-grid').className.indexOf('fixed-info')!==-1,'0.7.131: Teach spells lit; info pane top right with Hide tools; Teach (ticked spells) in the frame on the left');
     Array.prototype.filter.call(id('gspell-list').querySelectorAll('button.pick'),function(b){return b.textContent==='Flames';})[0].click();
-    check(id('gspell-preview').querySelector('h3').textContent==='Flames' && id('gspell-teach').textContent==='Teach 3:Flames' && id('gspell-teach').disabled===false && id('gspell-preview').textContent.indexOf('Known by 2 of the 3 selected')!==-1,'0.7.131: the pane shows the picked spell; Teach reads Teach 3 / Known over the name');
-    var sb2=id('gspell-teach');
-    sb2.click();
+    check(id('gspell-preview').querySelector('h3').textContent==='Flames' && popText()==='Teach to 1 of 3: Flames' && id('gspell-teach').textContent==='Teach 3:(tick spells)' && id('gspell-teach').disabled && id('gspell-preview').textContent.indexOf('Known by 2 of the 3 selected')!==-1,'0.7.131: the pane shows the picked spell; its box says how many still lack it; the left Teach is for ticked spells');
+    popBtn().click();
     // 0.7.94: NPCs that know it are asked too; the game answers "already knows" (also in the Notification log).
     check(lastSent()==='1|40|teachspell|0|00012FCD' && id('group-results-edit').textContent.indexOf('already knows Flames.')===-1,'0.7.94: teach asks every selected NPC, starting with the first');
     answer(model.slots[0].name+' already knows Flames.');check(lastSent()==='1|40|teachspell|12|00012FCD','0.7.94: next NPC');
@@ -1009,16 +1032,20 @@ document.getElementById('menu').onload = function () {
     gTick('Sparks').click();gTick('Oakflesh').dispatchEvent(new frame.MouseEvent('click',{bubbles:true,shiftKey:true}));
     check(gTick('Sparks').checked && gTick('Oakflesh').checked && gTick('Flames').disabled,'0.7.131: Shift+click ticks the range in Group edit too (known spells skipped)');
     id('gspell-untick').click();
-    gPick('Sparks').ondblclick();
+    wait();gPick('Sparks').click();gPick('Sparks').click();
     check(lastSent()==='1|40|teachspell|0|0002DD2A' && id('group-progress').textContent==='Working 1 / 3…','0.7.131: double-clicking a spell teaches it to every selected Actor');
     answer('Taught.');answer('Taught.');answer('Taught.');
     check(id('group-progress').textContent==='','double-click teach done');
     id('tab-combat').click();id('group-class').click();
     var gs131=doc.querySelector('#npc .npc-side').getBoundingClientRect(),ga131=id('npc-apply').getBoundingClientRect();
-    check(!id('npc-apply').hidden && Math.abs(ga131.bottom-gs131.bottom)<2,'0.7.131 item 92: Group edit picker Apply frame anchored at the bottom of the left column');
+    check(noLeftApply() && ga131.height===0,'Group edit picker: no frame at the bottom of the left column any more');
+    id('tab-spells').click();gs131=doc.querySelector('#npc .npc-side').getBoundingClientRect();ga131=id('npc-apply').getBoundingClientRect();
+    check(!id('npc-apply').hidden && Math.abs(ga131.bottom-gs131.bottom)<2,'0.7.131 item 92: the Teach frame of Group edit sits at the bottom of the left column');
+    id('tab-combat').click();if(id('class-page').hidden)id('group-class').click();
     check(frame.npcbValidation.tipsCovered().length===0,'0.7.131: every button on Group edit Combat has a tip (missing: '+frame.npcbValidation.tipsCovered().join(', ')+')');
     id('tab-stats').click();
     check(id('group-stats-table').querySelectorAll('tr').length===4 && id('group-stats-table').querySelectorAll('th').length===24,'stats: one row per selected NPC, 18 skill columns');
+    model.pollTick=1;frame.npcbReceive(JSON.stringify(model)); // the next poll takes the waiting box away (its timer does not run inside this test)
     frame.Date.now=function(){return realNow()+30000;};frame.npcbEscape();
     check(!id('group').hidden && id('group-results').children.length>10,'Escape back to the selection; results kept');
     check(V.isRefusal('NPC slot unavailable or dead. No class changed.') && !V.isRefusal('Brutus: class set to Monk.'),'refusal detection');
@@ -1039,7 +1066,7 @@ document.getElementById('menu').onload = function () {
     id('cancel').click();check(id('confirmation').hidden && sent.length===beforeR,'cancel at the second step sends nothing');
     model.npaInstalled=true;model.slots[12].resetNpaNote=true;frame.npcbReceive(JSON.stringify(model));
     gb2('Reset 3 selected').click();
-    check(id('confirm-description').textContent.indexOf("If you gave Actor '12 a look with NPC Preset Applier, use its ‘Revert to vanilla’ on that NPC too, to remove everything.")!==-1 && id('confirm-description').textContent.indexOf("Actor '0 a look")===-1 && id('confirm-npa').hidden,'0.7.82: NPA installed: the group Reset names only the NPC whose look another tool may have changed');
+    check(id('confirm-npa').textContent.indexOf("If you gave Actor '12 a look with NPC Preset Applier, use its ‘Revert to vanilla’ on that NPC too, to remove everything.")!==-1 && id('confirm-npa').textContent.indexOf("Actor '0 a look")===-1 && !id('confirm-npa').hidden,'0.7.82: NPA installed: the group Reset names only the NPC whose look another tool may have changed');
     id('cancel').click();model.npaInstalled=false;model.slots[12].resetNpaNote=false;frame.npcbReceive(JSON.stringify(model));
     gb2('Reset 3 selected').click();id('apply').click();id('apply').click();
     check(lastSent()==='1|40|groupaction|-1|4:0,12,13','reset sends one group action');
@@ -1050,7 +1077,8 @@ document.getElementById('menu').onload = function () {
     id('nav-group').click();id('group-edit').click();
     id('tab-stats').click();
     gl('Recall backstage (1)').click();
-    check(id('confirmation').hidden && lastSent()==='1|41|groupaction|-1|1:0' && id('group-results').textContent.indexOf('skipped: not available')!==-1,'recall: no confirmation, skipped NPCs listed');
+    check(!id('confirmation').hidden && id('confirm-title').textContent==='Recall 1 Actor backstage?' && lastSent()!=='1|41|groupaction|-1|1:0','1.1.0-test17: a group Recall asks first');id('apply').click();
+    check(id('confirmation').hidden && lastSent()==='1|41|groupaction|-1|1:0' && id('group-results').textContent.indexOf('skipped: not available')!==-1,'recall: sent once confirmed, skipped NPCs listed');
     model.session='42';frame.npcbReceive(JSON.stringify(model));
     id('nav-group').click();id('group-edit').click();id('tab-stats').click();
     gb2('Revive 1 dead').click();
@@ -1114,12 +1142,12 @@ document.getElementById('menu').onload = function () {
     check(!id('preset-page').hidden && id('npc').hidden && lastSent()==='1|44|presets|-1|' && sent.length===before8+1,'Load NPC opens its page and asks for the list');
     frame.npcbPresets(JSON.stringify(presets));
     var pr=id('preset-rows').children;
-    check(pr.length===2 && pr[0].className==='disabled' && pr[0].getAttribute('data-tip').indexOf('female')!==-1 && !pr[0].hasAttribute('title'),'other-sex preset greyed out with a reason');
-    check(id('preset-apply').disabled && id('preset-delete').disabled,'nothing selected: Load and Delete disabled');
-    pr[0].click();check(id('preset-apply').disabled,'greyed-out preset cannot be picked');
+    check(pr.length===2 && pr[0].className.trim()==='disabled' && pr[0].getAttribute('data-tip').indexOf('female')!==-1 && !pr[0].hasAttribute('title'),'other-sex preset greyed out with a reason');
+    check(!popOpen() && !id('preset-apply') && !id('preset-delete') && !id('preset-rename'),'nothing clicked: no box; Load, Rename and Delete are only in it');
+    pr[0].click();check(popBtn().textContent==='Load\u2026' && popBtn().disabled && popText().indexOf('A female NPC: cannot be loaded onto ')===0 && !popBtn(2).disabled && !popBtn(3).disabled && sent.length===before8+1,'greyed-out preset cannot be loaded, the box says why; it can be renamed or deleted');
     id('preset-rows').children[1].click();
-    check(id('preset-rows').children[1].className==='selected' && !id('preset-apply').disabled && id('preset-apply').textContent.indexOf('Load "Penny Feb26" onto')===0,'picking a preset enables Load');
-    id('preset-apply').click();
+    check(id('preset-rows').children[1].className==='selected' && !popBtn().disabled && popText()==='Load\u2026Rename\u2026Delete\u2026','picking a preset offers Load, Rename, Delete');
+    popBtn().click();
     check(!id('confirmation').hidden && id('confirm-title').textContent.indexOf('Load "Penny Feb26"')===0 && !id('confirm-warning').hidden && sent.length===before8+1,'first load warning, nothing sent yet');
     id('apply').click();
     check(!id('confirmation').hidden && id('confirm-title').textContent==='ARE YOU SURE?' && sent.length===before8+1,'second warning like Reset');
@@ -1127,13 +1155,13 @@ document.getElementById('menu').onload = function () {
     check(lastSent()==='1|44|loadpreset|0|Penny Feb26' && id('confirmation').hidden,'load envelope after both warnings');
     model.session='45';frame.npcbReceive(JSON.stringify(model));
     id('nav-roster').click();id('rows').querySelector('button').click();id('preset-load').click();frame.npcbPresets(JSON.stringify(presets));
-    id('preset-rows').children[1].click();id('preset-delete').click();
+    wait();id('preset-rows').children[1].click();popBtn(3).click();
     check(!id('confirmation').hidden && id('confirm-caution').textContent.indexOf('.deleted')!==-1 && id('apply').textContent==='Delete preset','delete asks first and says nothing is erased');
     id('apply').click();
     check(lastSent()==='1|45|deletepreset|-1|Penny Feb26','delete envelope');
     model.result='Preset "Penny Feb26" deleted.';frame.npcbReceive(JSON.stringify(model));model.result='';frame.npcbReceive(JSON.stringify(model));
     frame.npcbPresets(JSON.stringify({presets:[]}));
-    check(id('preset-rows').textContent.indexOf('No saved NPCs yet')!==-1 && id('preset-apply').disabled,'empty list message');
+    check(id('preset-rows').textContent.indexOf('No saved NPCs yet')!==-1 && !popOpen(),'empty list message');
     id('preset-back').click();check(!id('npc').hidden && id('preset-page').hidden,'back to the NPC page');
     // 0.7.43 Copy NPC: left button needs a crosshair target, readout page, capture, Load page Source / face note / Rename
     check(id('nav-copy').disabled && !id('copy-hint').hidden && id('copy-hint').textContent.indexOf('crosshair')!==-1,'Copy NPC greyed out without a crosshair target; 0.7.125 (A16): the roster says why in visible words');
@@ -1166,8 +1194,8 @@ document.getElementById('menu').onload = function () {
     var row0=id('preset-rows').children[0];
     check(row0.children.length===10 && row0.children[9].textContent==='Captured: Nimaima, Skyrim.esm','Load page Source column');
     row0.click();
-    check(id('preset-face-note').hidden && !id('preset-rename').disabled,'face=none: no note any more (0.7.56); Rename enabled once picked');
-    id('preset-rename').click();
+    check(id('preset-face-note').hidden && !popBtn(2).disabled,'face=none: no note any more (0.7.56); Rename enabled once picked');
+    popBtn(2).click();
     check(!id('rename-preset-dialog').hidden && id('rp-name').value==='Nimaima 2026-11-10 18.40','rename dialog shows the current name');
     id('rp-name').value='  ';id('rp-save').click();
     check(!id('rp-validation').hidden && !id('rename-preset-dialog').hidden,'blank rename refused, nothing sent');
@@ -1210,7 +1238,7 @@ document.getElementById('menu').onload = function () {
     id('opt-open-logs').click();check(lastSent()==='1|46|openfolder|-1|logs','open log folder');
     id('opt-github').click();check(lastSent()==='1|46|openfolder|-1|github','report on GitHub opens the issue page');
     (function(){var w=id('opt-window-warning'),t=id('opt-report');check(!!w && w.textContent.indexOf('Heads up')===0 && w.textContent.indexOf('Alt+Tab')>0 && !!(w.compareDocumentPosition(t)&Node.DOCUMENT_POSITION_FOLLOWING),'0.7.123: window warning sits above the bug report buttons');})();
-    check(id('spanel-help').contains(id('opt-window-warning')) && id('settings-page').textContent.indexOf('user name')!==-1 && id('settings-page').textContent.indexOf('to be announced')===-1 && id('settings-page').textContent.indexOf('Report on GitHub')!==-1 && !/modhold/i.test(id('settings-page').textContent),'privacy note and where to send it (no site names)');
+    check(id('spanel-help').contains(id('opt-window-warning')) && id('settings-page').textContent.indexOf('user name')!==-1 && id('settings-page').textContent.indexOf('to be announced')===-1 && id('settings-page').textContent.indexOf('Report on GitHub')!==-1 && !/mod.?hold|nexus/i.test(id('settings-page').textContent),'privacy note and where to send it (no site names)');
     model.session='47';model.crashNotice='A recent crash involved Actor Builder (its code is named in crash-x.log). You can create a bug report in Settings (Help tab).';frame.npcbReceive(JSON.stringify(model));
     check(!id('roster').hidden && id('roster').contains(id('crash-banner')) && id('crash-options').textContent==='Go to Settings','0.7.125: the crash notice is a roster banner');
     check(!id('crash-banner').hidden && id('crash-text').textContent.indexOf('crash-x.log')!==-1,'one-time crash notice shown');
@@ -1256,9 +1284,9 @@ document.getElementById('menu').onload = function () {
     check(!id('race-page').hidden && id('race-sub').textContent.indexOf('GROUP EDIT · 2 NPCS')===0 && pageSent[pageSent.length-1].indexOf('|raceinfo|0|')!==-1,'race window opens for the group');
     frame.npcbRaceInfo(JSON.stringify(races));
     check(id('race-rows').textContent.indexOf('current')===-1,'no "current" tag in group mode');
-    id('race-rows').children[0].click();
-    check(id('race-apply').textContent==='Change 2 to:Breton…' && !id('race-apply').disabled,'group Apply names the count and race');
-    var g0=sent.length;id('race-apply').click();
+    wait();raceRows()[0].click();
+    check(popText()==='Change 2 to: Breton…' && !popBtn().disabled,'group Apply names the count and race');
+    var g0=sent.length;popBtn().click();
     check(!id('confirmation').hidden && id('confirm-title').textContent==='Change 2 NPCs to Breton?' && sent.length===g0,'group race asks first');
     id('apply').click();
     check(lastSent()==='1|49|groupaction|-1|3:Breton:0,3' && !id('npc').hidden,'group race sends race key and slots (the menu closes to run it)');
@@ -1273,19 +1301,34 @@ document.getElementById('menu').onload = function () {
     id('group-rows').children[0].click();id('group-rows').children[3].click();
     id('group-edit').click();id('tab-biology').click();id('group-race').click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    var vr=id('race-rows').children,vnames=Array.prototype.map.call(vr,function(tr){return tr.children[0].textContent.replace('current','');});
+    var vr=raceRows(),vnames=Array.prototype.map.call(vr,function(tr){return tr.children[0].textContent.replace('current','');});
     check(vr.length===20,'group race window lists 20 races');
     check(vnames[0]==='Argonian' && vnames[1]==='Argonian vampire' && vnames[4]==='Dark Elf' && vnames[5]==='Dark Elf vampire' && vnames[12]==='Nord' && vnames[13]==='Nord vampire' && vnames[19]==='Wood Elf vampire','each vampire race right under its race, "Nord vampire"');
+    var shown=raceRowsShown().map(function(tr){return tr.children[0].textContent.replace('current','');}),heads=Array.prototype.filter.call(id('race-rows').children,function(t){return t.className==='race-section';}).map(function(t){return t.textContent;});
+    check(heads.join()==='PLAYABLE RACES,VAMPIRE RACES' && shown[9]==='Wood Elf' && shown[10]==='Argonian vampire','test7 sections: playable races first, then vampire races');
     vr[13].click();
     check(id('race-detail').textContent.indexOf('Vampire race: weakness to sunlight and fire, resistance to frost, and Vampiric Drain')!==-1,'vampire race detail says what it adds');
-    check(id('race-apply').textContent==='Change 2 to:Nord vampire…','group Apply names the vampire race');
+    check(popText()==='Change 2 to: Nord vampire…','group Apply names the vampire race');
     id('race-back').click();
+    // 1.0.1-test12 (item 118): a Nord child (race named "Nord", child flag on) is NOT "already Nord"; a Nord adult is.
+    var keep0={race:model.slots[0].race,child:model.slots[0].child},keep3={race:model.slots[3].race,child:model.slots[3].child};
+    model.slots[0].race='Nord';model.slots[0].child=true;model.slots[3].race='Nord';model.slots[3].child=false;
+    model.session='51b';frame.npcbReceive(JSON.stringify(model));
+    id('nav-group').click();id('group-none').click();
+    id('group-rows').children[0].click();id('group-rows').children[3].click();
+    id('group-edit').click();id('tab-biology').click();id('group-race').click();
+    frame.npcbRaceInfo(JSON.stringify(vampRaces));
+    wait();raceRows()[12].click();popBtn().click();
+    check(!id('confirmation').hidden && id('confirm-title').textContent==='Change 1 NPC to Nord?','group race: a Nord child counts as not Nord yet, a Nord adult as already Nord');
+    id('apply').click();
+    check(lastSent()==='1|51b|groupaction|-1|3:Nord:0','group race sends only the child slot for Nord');
+    model.slots[0].race=keep0.race;model.slots[0].child=keep0.child;model.slots[3].race=keep3.race;model.slots[3].child=keep3.child;
     model.session='52';frame.npcbReceive(JSON.stringify(model));
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    check(id('race-rows').children.length===20,'race window lists 20 races');
-    id('race-rows').children[5].click();id('race-apply').click();
+    check(raceRows().length===20,'race window lists 20 races');
+    wait();raceRows()[5].click();popBtn().click();
     var vdesc=id('confirm-description').textContent;
     check(vdesc.indexOf('actual race to Dark Elf vampire.')!==-1 && vdesc.indexOf('vampire abilities')!==-1 && vdesc.indexOf('excluded')===-1,'help text says what a vampire race adds; no "excluded"');
     var vbefore=sent.length;id('apply').click();
@@ -1296,9 +1339,9 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[13].click();
+    wait();raceRows()[13].click();
     check(id('race-detail').textContent.indexOf('Vampire swap:')!==-1,'race window: vampire swap can keep the face');
-    id('race-apply').click();
+    popBtn().click();
     check(!id('keep-label').hidden && !id('keep').checked && !id('keep').disabled,'Nord -> Nord vampire: Keep current face shown, not ticked');
     id('keep').checked=true;var kbefore=sent.length;id('apply').click();
     check(sent.length===kbefore+1 && /\|race\|0\|NordVampire\+keep$/.test(lastSent()),'ticked: NordVampire+keep sent');
@@ -1307,13 +1350,13 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     vampRaces.current='NordVampire';frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[12].click();id('race-apply').click();
+    wait();raceRows()[12].click();popBtn().click();
     check(!id('keep-label').hidden,'Nord vampire -> Nord: Keep current face shown');
     id('cancel').click();
-    id('race-rows').children[5].click();id('race-apply').click();
+    wait();raceRows()[5].click();popBtn().click();
     check(id('keep-label').hidden,'Nord vampire -> Dark Elf vampire: hidden (not its own pair)');
     id('cancel').click();
-    id('race-rows').children[2].click();id('race-apply').click();
+    wait();raceRows()[2].click();popBtn().click();
     check(id('keep-label').hidden,'Nord vampire -> Breton: hidden');
     var nbefore=sent.length;id('apply').click();
     check(sent.length===nbefore+1 && /\|race\|0\|Breton$/.test(lastSent()),'hidden: no +keep sent');
@@ -1322,9 +1365,9 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     vampRaces.current='Khajiit';frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[11].click();
+    wait();raceRows()[11].click();
     check(id('race-detail').textContent.indexOf('Vampire swap:')!==-1,'race window: Khajiit -> Khajiit vampire can keep the face (0.7.114)');
-    id('race-apply').click();
+    popBtn().click();
     check(!id('keep-label').hidden && !id('keep').checked && !id('keep').disabled,'Khajiit -> Khajiit vampire: Keep current face shown, not ticked (0.7.114)');
     id('keep').checked=true;var bbefore=sent.length;id('apply').click();
     check(sent.length===bbefore+1 && /\|race\|0\|KhajiitVampire\+keep$/.test(lastSent()),'ticked: KhajiitVampire+keep sent (0.7.114)');
@@ -1333,16 +1376,16 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     vampRaces.current='ArgonianVampire';frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[0].click();id('race-apply').click();
+    wait();raceRows()[0].click();popBtn().click();
     check(!id('keep-label').hidden && !id('keep').disabled,'Argonian vampire -> Argonian: Keep current face shown (0.7.114)');
     id('cancel').click();
-    id('race-rows').children[10].click();id('race-apply').click();
+    wait();raceRows()[10].click();popBtn().click();
     check(id('keep-label').hidden,'Argonian vampire -> Khajiit: hidden (not its own pair)');
     id('cancel').click();
-    id('race-rows').children[11].click();id('race-apply').click();
+    wait();raceRows()[11].click();popBtn().click();
     check(id('keep-label').hidden,'Argonian vampire -> Khajiit vampire: hidden (not its own pair)');
     id('cancel').click();
-    id('race-rows').children[3].click();id('race-apply').click();
+    wait();raceRows()[3].click();popBtn().click();
     check(id('keep-label').hidden,'Argonian vampire -> Breton vampire: hidden');
     id('cancel').click();
     vampRaces.current='Nord';
@@ -1353,23 +1396,23 @@ document.getElementById('menu').onload = function () {
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
     check(!frame.document.getElementById('race-noface-label') && !frame.document.getElementById('race-noface'),'0.7.102: no box on the race page');
-    id('race-rows').children[13].click();
+    wait();raceRows()[13].click();
     check(id('race-detail').textContent.indexOf('Remove the vampire face')===-1,'0.7.102: no hint about it on the race page');
-    id('race-apply').click();
+    popBtn().click();
     check(!id('noface-label').hidden && !id('noface').checked && !id('keep-label').hidden && id('confirmation').contains(id('noface-label')),'Nord vampire: the box is in the question, not ticked, with Keep current face');
     check(id('noface-label').textContent.indexOf('so does a slight sunken face shape')!==-1,'0.7.105: the box says the sunken face shape stays (single and Group Edit share it)');
     check(id('confirm-description').textContent.indexOf('Remove the vampire face')===-1,'the description does not repeat it');
     id('cancel').click();
-    id('race-rows').children[2].click();id('race-apply').click();
+    wait();raceRows()[2].click();popBtn().click();
     check(!id('confirmation').hidden && id('noface-label').hidden,'Breton: hidden');
     id('cancel').click();
-    id('race-rows').children[11].click();id('race-apply').click();
+    wait();raceRows()[11].click();popBtn().click();
     check(id('noface-label').hidden,'Khajiit vampire: hidden (beast vampires stay as they are)');
     id('cancel').click();
-    id('race-rows').children[1].click();id('race-apply').click();
+    wait();raceRows()[1].click();popBtn().click();
     check(id('noface-label').hidden,'Argonian vampire: hidden');
     id('cancel').click();
-    id('race-rows').children[13].click();id('race-apply').click();
+    wait();raceRows()[13].click();popBtn().click();
     id('keep').checked=true;id('noface').checked=true;var fbefore=sent.length;id('apply').click();
     check(sent.length===fbefore+1 && /\|race\|0\|NordVampire\+keep\+noface$/.test(lastSent()),'both ticked: NordVampire+keep+noface sent');
     sent.pop();
@@ -1377,7 +1420,7 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[5].click();id('race-apply').click();
+    wait();raceRows()[5].click();popBtn().click();
     check(!id('noface-label').hidden && !id('noface').checked,'the box starts unticked each time');
     var f2=sent.length;id('apply').click();
     check(sent.length===f2+1 && /\|race\|0\|DarkElfVampire$/.test(lastSent()),'not ticked: no +noface');
@@ -1388,9 +1431,9 @@ document.getElementById('menu').onload = function () {
     id('group-rows').children[0].click();id('group-rows').children[3].click();
     id('group-edit').click();id('tab-biology').click();id('group-race').click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[5].click();
+    wait();raceRows()[5].click();
     check(id('race-detail').textContent.indexOf('Remove the vampire face')===-1,'group: nothing about it on the race page');
-    id('race-apply').click();
+    popBtn().click();
     check(!id('noface-label').hidden && !id('noface').checked && id('keep-label').hidden,'group: the box in the question for Dark Elf vampire, not ticked (no Keep current face in groups)');
     id('noface').checked=true;
     id('apply').click();
@@ -1420,7 +1463,7 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[3].click();id('race-apply').click();
+    wait();raceRows()[3].click();popBtn().click();
     check(!id('noface-label').hidden && id('noface').disabled && !id('noface-note').hidden && id('noface-note').textContent.indexOf('not available here')!==-1 && id('noface-note').textContent.indexOf('Breton skin')!==-1,'no normal skin: box greyed out, the question says why');
     id('noface').checked=true;var m0=sent.length;id('apply').click();
     check(sent.length===m0+1 && /\|race\|0\|BretonVampire$/.test(lastSent()),'greyed out: no +noface even if ticked');
@@ -1429,7 +1472,7 @@ document.getElementById('menu').onload = function () {
     id('nav-roster').click();id('rows').querySelector('button').click();
     oldBtn(3).click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[5].click();id('race-apply').click();
+    wait();raceRows()[5].click();popBtn().click();
     check(!id('noface-label').hidden && !id('noface').disabled && id('noface-note').hidden,'another vampire race: offered as usual');
     id('cancel').click();
     // Group Edit: some NPCs without a skin are named; all without one = greyed out.
@@ -1438,7 +1481,7 @@ document.getElementById('menu').onload = function () {
     id('group-rows').children[0].click();id('group-rows').children[3].click();
     id('group-edit').click();id('tab-biology').click();id('group-race').click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[3].click();id('race-apply').click();
+    wait();raceRows()[3].click();popBtn().click();
     check(!id('noface').disabled && id('noface-note').textContent.indexOf('they keep the vampire face')!==-1 && id('noface-note').textContent.indexOf('not available for ')!==-1,'group, one NPC without a skin: still offered, that NPC named');
     id('cancel').click();
     model.session='64';model.slots[3].vampireFaceNone='BretonVampire';frame.npcbReceive(JSON.stringify(model));
@@ -1446,7 +1489,7 @@ document.getElementById('menu').onload = function () {
     id('group-rows').children[0].click();id('group-rows').children[3].click();
     id('group-edit').click();id('tab-biology').click();id('group-race').click();
     frame.npcbRaceInfo(JSON.stringify(vampRaces));
-    id('race-rows').children[3].click();id('race-apply').click();
+    wait();raceRows()[3].click();popBtn().click();
     check(id('noface').disabled && id('noface-note').textContent.indexOf('for these NPCs')!==-1,'group, none with a skin: greyed out');
     id('cancel').click();
     // NPC page on such a race: the line says so and there is no Remove button; Give back stays possible.
@@ -1540,9 +1583,9 @@ document.getElementById('menu').onload = function () {
     if(!xbtn('Change voice').disabled){
       xbtn('Change voice').click();
       frame.npcbVoiceInfo(JSON.stringify({slot:0,female:false,indexing:false,current:'MaleEvenToned',voices:[{key:'Original',record:'MaleEvenToned',group:-1,plugin:'NPCBuilder.esp',users:'',lines:9},
-        {key:'MaleEvenToned',record:'MaleEvenToned',group:0,plugin:'Skyrim.esm',users:'',lines:9},{key:'@Skyrim.esm|013ABC',record:'MaleUniqueUlfric',group:3,plugin:'Skyrim.esm',users:'Ulfric Stormcloak',lines:400}]}));
+        {key:'MaleEvenToned',record:'MaleEvenToned',group:0,plugin:'Skyrim.esm',users:'',lines:9},{key:'@Skyrim.esm|013ABC',record:'MaleUniqueUlfric',group:6,plugin:'Skyrim.esm',users:'Ulfric Stormcloak',lines:400}]}));
       var xv=Array.prototype.filter.call(id('voice-rows').children,function(tr){return tr.className!=='extra-heading';});
-      check(id('voice-rows').children[2].className==='extra-heading' && xv[2].children[0].firstChild.textContent==='MaleUniqueUlfric' && xv[2].children[1].textContent==='Ulfric Stormcloak' && xv[2].children[2].textContent==='Not checked','other voices below a heading, with who uses them');
+      check(id('voice-rows').children[2].className==='extra-heading' && xv[2].children[0].firstChild.textContent==='MaleUniqueUlfric' && xv[2].children[1].textContent==='Ulfric Stormcloak' && xv[2].children[2].textContent==='No follower lines found','other voices below a heading, with who uses them');
       xv[2].click();check(id('voice-detail').textContent.indexOf('Not on Actor Builder')!==-1 && id('voice-detail').textContent.indexOf('SkyrimNet')===-1,'unique voice note, no other-mod mention');
       id('voice-back').click();
     }
@@ -1554,7 +1597,7 @@ document.getElementById('menu').onload = function () {
       var xc=id('class-rows').children;
       check(xc.length===3 && xc[1].className==='extra-heading' && xc[1].textContent.indexOf('Show all classes')!==-1 && xc[2].children[0].firstChild.textContent==='Warrior (CombatWarriorUnique)' &&
         xc[2].children[1].textContent==='Used by Ulfric Stormcloak and 2 more.' && xc[2].children[8].textContent==='Skyrim.esm','extra class row below a heading, with users and a From column');
-      xc[2].click();check(id('class-apply').textContent==='Apply:Warrior (CombatWarriorUnique)' && id('class-detail').textContent.indexOf('Suggested combat style')===-1,'extra class can be applied; no suggested style');
+      xc[2].click();check(popText()==='Apply: Warrior (CombatWarriorUnique)' && id('class-detail').textContent.indexOf('Suggested combat style')===-1,'extra class can be applied; no suggested style');
       id('class-back').click();
     }
     if(!xbtn('Change combat style').disabled){
@@ -1564,14 +1607,14 @@ document.getElementById('menu').onload = function () {
         {key:'@Skyrim.esm|0DEAD1',record:'csDragon',plugin:'Skyrim.esm',general:g10,melee:m8,close:c4,strafe:0.2,flags:0,extra:true,label:'csDragon',users:'',creature:true}]}));
       var xs=id('style-rows').children;
       check(xs.length===3 && xs[1].className==='extra-heading' && xs[2].children[0].firstChild.textContent==='csDragon' && xs[2].children[1].querySelector('.warn-note').textContent.indexOf('Not used by any humanoid NPC')!==-1 && xs[2].children[10].textContent==='Skyrim.esm','creature style row: yellow note, From column');
-      var after2=function(x,y){return !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);};check(id('style-apply').parentNode===id('npc-apply') && id('npc-info').contains(id('style-detail')),'0.7.129: style Apply in the Apply frame under the left buttons; the description in the info box at the top');
+      var after2=function(x,y){return !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);};check(noLeftApply() && id('npc-info').contains(id('style-detail')),'no style Apply on the left; 0.7.129: the description in the info box at the top');
       id('style-back').click();
     }
     id('nav-settings').click();
     // 0.7.61 layout: Apply right under the table, descriptions in a box.
     var before=function(a,b){return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);};
-    check(id('class-apply').parentNode===id('npc-apply') && id('npc-info').contains(id('class-detail')),'0.7.129: class Apply in the Apply frame; the stats in the info box at the top on an Actor');
-    check(id('race-apply').parentNode===id('npc-apply') && id('npc-info').contains(id('race-detail')),'0.7.129: race Apply in the Apply frame; the description in the info box on an Actor');
+    check(!id('class-apply') && id('npc-info').contains(id('class-detail')),'no class Apply on the left; 0.7.129: the stats in the info box at the top on an Actor');
+    check(!id('race-apply') && id('npc-info').contains(id('race-detail')),'no race Apply on the left; 0.7.129: the description in the info box on an Actor');
     check(id('race-detail').className.indexOf('detail-box')!==-1 && id('perks-detail').className.indexOf('detail-box')!==-1,'race and perk descriptions boxed');
     // 0.7.62 Hide plugins, no From column.
     id('nav-roster').click();id('rows').querySelector('button').click();id('tab-perks').click();
@@ -1971,6 +2014,11 @@ document.getElementById('menu').onload = function () {
     // Q5: a Current settings row opens the tab where it changes (and its table)
     var row140=function(label){return Array.prototype.filter.call(id('npc-summary-lines').children,function(tr){return tr.children[0].firstChild.textContent===label;})[0];};
     check(row140('Level').children[2].textContent==='read only' && row140('Race').children[2].textContent==='Biology' && row140('Class').children[2].textContent==='Combat','0.7.128 Q5: each row names the tab where it changes; Level is read only');
+    // 1.1.0-test21: no head row; rows of one column are equally wide and their tab boxes stand in line
+    check(!id('npc-settings').querySelector('thead'),'test21: Current settings has no head row');
+    (function(){var cols={},bad=0,tags=0;Array.prototype.forEach.call(id('npc-summary-lines').children,function(tr){var r=tr.getBoundingClientRect(),t=tr.querySelector('.tab-tag'),q=t&&t.getBoundingClientRect(),k=Math.round(r.left),c=cols[k]=cols[k]||{w:r.width};
+      if(Math.abs(c.w-r.width)>1)bad++;if(q){tags++;if(c.l===undefined){c.l=q.left;c.r=q.right;}if(Math.abs(c.l-q.left)>1||Math.abs(c.r-q.right)>1||q.right>r.right+1||t.scrollWidth>t.clientWidth+1)bad++;}});
+      check(tags>10&&bad===0,'test21: Current settings rows and tab boxes line up ('+bad+' off)');})();
     var pr140=pageSent.length;row140('Race').click();
     check(id('tab-biology').className==='active' && !id('race-page').hidden && id('npc').contains(id('race-page')) && pageSent.length===pr140+1 && pageSent[pr140].indexOf('|raceinfo|3|')!==-1,'0.7.128 Q4/Q5: the Race row opens Biology with the race table inside the Actor page');
     id('tab-stats').click();check(id('race-page').hidden && !id('npc-summary').hidden,'leaving Biology closes its table');
@@ -2014,26 +2062,24 @@ document.getElementById('menu').onload = function () {
     id('tab-combat').click();if(id('class-page').hidden)id('npc-class').click();
     var crow129=function(label){return Array.prototype.filter.call(id('class-rows').children,function(tr){return tr.children[0] && tr.children[0].firstChild && tr.children[0].firstChild.textContent===label;})[0];};
     crow129('Assassin').click();
-    var ap129=id('class-apply'),w129=ap129.offsetWidth,verb129=ap129.querySelector('.apply-verb'),name129=ap129.querySelector('.apply-name');
-    check(!id('npc-apply').hidden && ap129.parentNode===id('npc-apply') && verb129.textContent==='Apply:' && name129.textContent==='Assassin' && verb129.getBoundingClientRect().bottom<=name129.getBoundingClientRect().top+1,'0.7.129 Q-R2-1: Apply in its own frame, "Apply:" above the class name');
-    check(id('npc-apply').getBoundingClientRect().top>doc.querySelector('#npc .npc-side-box').getBoundingClientRect().bottom && !doc.querySelector('#npc .npc-side-box').contains(ap129),'0.7.129 Q-R2-1: the frame is under the COMBAT frame, not inside it');
+    check(noLeftApply() && popBtn().textContent==='Apply: Assassin' && popBtn().getBoundingClientRect().height<2*parseFloat(frame.getComputedStyle(popBtn()).fontSize)+30,'was 0.7.129 Q-R2-1: Apply is in the box at the row, "Apply: Assassin" on one line');
     crow129('Destruction mage').click();
     check(V8.tipsCovered().length===0,'0.7.129: every button with the class table open has a tip (missing: '+V8.tipsCovered().join(', ')+')');
-    check(ap129.offsetWidth===w129 && getComputedStyle(ap129.querySelector('.apply-name')).textOverflow==='ellipsis' && ap129.getAttribute('data-tip').indexOf('Destruction mage')!==-1,'0.7.129: the button keeps its width; a long name is cut with … (the tip has it whole)');
+    check(popText()==='Apply: Destruction mage' && popBtn().scrollWidth<=popBtn().clientWidth+1,'was 0.7.129: a long name is shown whole in the box, not cut with …');
     check(!shown129(doc.querySelector('#class-page p.group-only')) && id('npc-class').getAttribute('data-tip').indexOf('Pairs well with')!==-1 && id('npc-class').getAttribute('data-tip').indexOf('grants no spells')!==-1,'0.7.129 pic 3: the class hint lines are gone from the page; the Class… tip says it');
     check(id('npc-style').getAttribute('data-tip').indexOf('never changes the class')!==-1 && id('npc-style').getAttribute('data-tip').indexOf('no spells, weapons or perks')!==-1,'0.7.129: the Combat style… tip has the style page\'s old hint lines');
     // the info pane keeps one size and scrolls inside (race)
     id('tab-biology').click();if(id('race-page').hidden)id('npc-race').click();
     var r129=JSON.parse(JSON.stringify(races));r129.slot=3;var many=[];for(var m9=0;m9<30;m9++)many.push({name:'Power '+m9,type:'power',effects:[['Effect '+m9,m9]]});
     r129.races.filter(function(r){return r.key==='Breton';})[0].spells=many;frame.npcbRaceInfo(JSON.stringify(r129));
-    var rrow129=function(label){return Array.prototype.filter.call(id('race-rows').children,function(tr){return tr.children[0].firstChild.textContent===label;})[0];};
+    var rrow129=function(label){return Array.prototype.filter.call(raceRows(),function(tr){return tr.children[0].firstChild.textContent===label;})[0];};
     rrow129('Khajiit').click();var h129=id('race-detail').offsetHeight;
     rrow129('Breton').click();
     check(id('race-detail').offsetHeight===h129 && id('race-detail').scrollHeight>id('race-detail').clientHeight+20 && getComputedStyle(id('race-detail')).overflowY==='auto','0.7.129: the race info pane keeps its size; a long one scrolls inside');
-    check(id('race-apply').parentNode===id('npc-apply') && id('race-apply').textContent==='Apply:Breton' && !id('race-apply').disabled && !shown129(doc.querySelector('#race-page p.group-only')),'0.7.129 pic 8: "Apply: Breton" in the Apply frame; no hint line');
+    check(noLeftApply() && popText()==='Apply: Breton\u2026' && !popBtn().disabled && !shown129(doc.querySelector('#race-page p.group-only')),'0.7.129 pic 8: "Apply: Breton" (now in the box); no hint line');
     // pic 9: no Voice hint line; Search as greyed text in every search box
     id('npc-voice').click();
-    check(!id('voice-page').hidden && !shown129(doc.querySelector('#voice-page p.group-only')) && id('voice-search').placeholder==='Search' && id('voice-apply').parentNode===id('npc-apply') && id('npc-voice').getAttribute('data-tip').indexOf('Play sample')!==-1,'0.7.129 pic 9: the voice line is gone (in the Voice… tip); Search is greyed text in the box');
+    check(!id('voice-page').hidden && !shown129(doc.querySelector('#voice-page p.group-only')) && id('voice-search').placeholder==='Search' && noLeftApply() && id('npc-voice').getAttribute('data-tip').indexOf('Play sample')!==-1,'0.7.129 pic 9: the voice line is gone (in the Voice… tip); Search is greyed text in the box');
     id('tab-stats').click();
     // Spells: Shift+click range, Clear filters next to Filters, the count at the end of the hint line
     id('nav-roster').click();id('rows').children[18].click();id('tab-spells').click();id('spells-teach').click();
@@ -2067,9 +2113,10 @@ document.getElementById('menu').onload = function () {
     // item 86: a tab that opens on a sub-page lights its button.
     id('tab-combat').click();check(id('npc-class').className==='active' && !id('class-page').hidden,'0.7.131 item 86: Combat opens on Class, lit');
     // item 92: the Apply frame sits at the bottom of the left column, directly above the wide area.
+    check(noLeftApply(),'no Apply frame with the class table open');id('tab-spells').click();id('spells-teach').click();
     var side131=doc.querySelector('#npc .npc-side').getBoundingClientRect(),ap131=id('npc-apply').getBoundingClientRect(),top131=id('npc-top').getBoundingClientRect();
-    check(!id('npc-apply').hidden && Math.abs(ap131.bottom-side131.bottom)<2 && Math.abs(side131.bottom-top131.bottom)<2,'0.7.131 item 92: Apply frame anchored at the bottom of the left column ('+Math.round(ap131.bottom)+'/'+Math.round(side131.bottom)+'/'+Math.round(top131.bottom)+')');
-    id('npc-style').click();check(id('npc-style').className==='active' && Math.abs(id('npc-apply').getBoundingClientRect().bottom-doc.querySelector('#npc .npc-side').getBoundingClientRect().bottom)<2,'0.7.131 item 92: Combat style Apply anchored too');
+    check(!id('npc-apply').hidden && Math.abs(ap131.bottom-side131.bottom)<2 && Math.abs(side131.bottom-top131.bottom)<2,'0.7.131 item 92: the Teach frame (the only one left) anchored at the bottom of the left column ('+Math.round(ap131.bottom)+'/'+Math.round(side131.bottom)+'/'+Math.round(top131.bottom)+')');
+    id('spells-back').click();id('tab-combat').click();id('npc-style').click();check(id('npc-style').className==='active' && noLeftApply(),'0.7.131 item 92: Combat style lit; no Apply frame');
     id('tab-biology').click();check((id('npc-race').className==='active' && !id('race-page').hidden) || (id('npc-voice').className==='active' && !id('voice-page').hidden),'0.7.131 item 86: Biology opens on its picker (Race, or the last one used), lit');
     id('tab-spells').click();check(id('spells-back').className==='active','0.7.131 item 86: Spells opens on Known spells, lit');
     // item 87: the class stats title is centred between its arrows.
@@ -2161,6 +2208,405 @@ document.getElementById('menu').onload = function () {
       var e=V126.encodeSpellFilter(f);if(!/^[A-Za-z0-9,:_-]{0,160}$/.test(e))bad13.push(e);});});});
     var c13={skills:{},people:true,open:true};V126.skills.forEach(function(s){c13.skills[s]=true;});
     check(!bad13.length && /^[A-Za-z0-9,:_-]{0,160}$/.test(V126.encodeClassFilter(c13)) && V126.spellSorts.length*V126.spellSchools.length===49,'row 13: every sort x school x flag line is accepted by the DLL '+bad13.join(' '));
+    // ---- 1.1.0: the child race question and the race popup at the mouse ----
+    var k110=0;
+    function racePage110(children,current) {
+      t126+=5000;k110++;model.session='110r'+k110;model.busy=false;
+      [0,3].forEach(function(i){model.slots[i].name='Anna'+i;model.slots[i].child=children.indexOf(i)!==-1;model.slots[i].race=model.slots[i].child?'Nord Child':'Nord';model.slots[i].canRace=true;});
+      frame.npcbReceive(JSON.stringify(model));
+      var rows=[];[['Nord','Nord',0,0],['Breton','Breton',0,0],['NordVampire','Nord vampire',1,0],['NordChild','Nord Child',0,1],['BretonChild','Breton Child',0,1]].forEach(function(r){
+        rows.push({key:r[0],name:r[1],vampire:!!r[2],child:!!r[3],plugin:'Skyrim.esm',skills:[],health:50,magicka:50,stamina:50,carry:300,regen:[0.7,3,5],unarmed:4,spells:[]});});
+      return {slot:0,current:current,races:rows};
+    }
+    function one110(children,current) {
+      var d=racePage110(children,current);id('nav-roster').click();id('rows').children[0].querySelector('button').click();
+      oldBtn(3).click();frame.npcbRaceInfo(JSON.stringify(d));
+    }
+    function group110(children) {
+      var d=racePage110(children,'Nord');id('nav-group').click();id('group-none').click();
+      id('group-rows').children[0].click();id('group-rows').children[3].click();
+      id('group-edit').click();id('tab-biology').click();id('group-race').click();frame.npcbRaceInfo(JSON.stringify(d));
+    }
+    function row110(key) { return doc.querySelector('[data-race="'+key+'"]'); }
+    function mouse110(el,detail) {
+      var r=el.getBoundingClientRect(),o={bubbles:true,cancelable:true,view:frame,detail:detail===undefined?1:detail,clientX:Math.round(r.left+r.width/2),clientY:Math.round(r.top+r.height/2)};
+      el.dispatchEvent(new frame.MouseEvent('click',o));return o;
+    }
+    function key110(k,el) { (el||doc.activeElement||doc).dispatchEvent(new frame.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true})); }
+    var pop110=function(){return doc.getElementById('race-pop');},popOn=function(){return !!pop110() && !pop110().hidden;},q110=function(){return id('confirmation');},box110=function(){return q110().querySelector('.dialog');},say=function(){return id('confirm-description').textContent;};
+    // single Actor, adult to child
+    one110([],'Nord');row110('NordChild').click();popBtn().click();
+    check(id('confirm-title').textContent==='Change Anna0 to Nord Child?' && say().indexOf('becomes a child')!==-1 && say().indexOf('It gets a plain child\u2019s face')!==-1 && say().indexOf('Its own face is kept safe and comes back when it is an adult again')!==-1 && say().indexOf('later version')===-1 && say().indexOf('starter face')===-1 && say().indexOf('vampire')===-1,'child race: the question says child race, a plain child face, and that the own face comes back');
+    check(id('race-detail').textContent.indexOf('Gets a plain child\u2019s face')!==-1 && id('race-detail').textContent.indexOf('later version')===-1,'child race: the race page says the same');
+    check(say().indexOf('Marriage is turned off and Lover becomes Ally')!==-1 && say().indexOf('stays dressed')!==-1 && say().indexOf('former race and own face')!==-1,'child race: marriage, clothes and the way back are named');
+    check(q110().classList.contains('at-mouse'),'1.1.0-test17: pressed without a mouse position, the question still opens at the row');
+    var s110=sent.length;id('apply').click();check(sent.length===s110+1 && /\|race\|0\|NordChild$/.test(lastSent()),'child race key sent: NordChild');sent.pop();
+    // a child that grows up
+    one110([0],'NordChild');row110('Breton').click();popBtn().click();
+    check(id('confirm-title').textContent==='Change Anna0 to Breton?' && say().indexOf('is a child now and grows up')!==-1 && say().indexOf('gets back the race and look it had before')!==-1 && say().indexOf('Breton plain starter face')!==-1,'child to adult race: former race and look first');
+    id('cancel').click();
+    one110([],'Nord');row110('Breton').click();popBtn().click();
+    check(say().indexOf('starter face')!==-1 && say().indexOf('vampire')===-1 && say().indexOf('child')===-1,'adult race: starter face, nothing about vampires or children');id('cancel').click();
+    // Group Edit
+    group110([]);row110('NordChild').click();popBtn().click();
+    check(id('confirm-title').textContent==='Change 2 NPCs to Nord Child?' && say().indexOf('Each gets a plain child\u2019s face')!==-1 && say().indexOf('Their own faces are kept safe and come back when they are adults again')!==-1 && say().indexOf('starter face')===-1,'group: child race question');id('cancel').click();
+    group110([3]);row110('Breton').click();popBtn().click();
+    check(say().indexOf('A child among them first gets back')!==-1 && say().indexOf('starter face')!==-1,'group: a child among them is named');id('cancel').click();
+    // popup, step 1 and 2 with the mouse
+    one110([],'Nord');var p110=mouse110(row110('Breton'));
+    check(popOn() && id('race-pop-apply').textContent==='Apply: Breton\u2026' && q110().hidden,'click on a race: an Apply button at the mouse, no question yet');
+    var b110=pop110().getBoundingClientRect();
+    check(b110.left>=0 && b110.top>=0 && b110.right<=frame.innerWidth && b110.bottom<=frame.innerHeight && !(p110.clientX>b110.left&&p110.clientX<b110.right&&p110.clientY>b110.top&&p110.clientY<b110.bottom),'the popup is on screen and not under the pointer');
+    t126+=1000;mouse110(id('race-pop-apply'));
+    check(!popOn() && !q110().hidden && q110().classList.contains('at-mouse') && id('confirm-title').textContent==='Change Anna0 to Breton?','its Apply opens the same question at the mouse');
+    var d110=box110().getBoundingClientRect();check(d110.left>=0 && d110.top>=0 && d110.right<=frame.innerWidth && d110.bottom<=frame.innerHeight,'the question at the mouse is on screen');
+    t126+=1000;frame.npcbEscape();check(q110().hidden && !q110().classList.contains('at-mouse') && !id('race-page').hidden,'Esc closes the question only, not the race page');
+    // double-click
+    t126+=1000;mouse110(row110('NordChild'));t126+=100;mouse110(row110('NordChild'),2);
+    check(!q110().hidden && q110().classList.contains('at-mouse') && id('confirm-title').textContent==='Change Anna0 to Nord Child?','double-click on a race: straight to the question at the mouse');
+    var s111=sent.length;t126+=1000;id('apply').click();check(sent.length===s111+1 && /\|race\|0\|NordChild$/.test(lastSent()) && !q110().classList.contains('at-mouse'),'confirming it sends the race change');sent.pop();
+    // blocked, slow second click, click elsewhere
+    one110([],'Nord');mouse110(row110('Nord'));check(popOn() && pop110().textContent==='Already Nord.' && !doc.getElementById('race-pop-apply'),'the current race says Already, no button');
+    t126+=1000;mouse110(row110('Breton'));check(popOn() && pop110().textContent==='Apply: Breton\u2026','another race moves the popup');
+    t126+=1000;mouse110(row110('Breton'));check(!popOn(),'a slow second click on the same race closes it');
+    t126+=1000;mouse110(row110('Breton'));id('race-title').click();check(!popOn(),'a click elsewhere closes it');
+    t126+=1000;mouse110(row110('Breton'));model.slots[0].canRace=false;model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));check(!popOn(),'the popup closes when the Actor can no longer change race');
+    // a click whose event carries no count (detail 0) after a real mouse press still opens at the mouse
+    one110([],'Nord');var r110=row110('NordVampire'),rr110=r110.getBoundingClientRect();
+    r110.dispatchEvent(new frame.MouseEvent('mousedown',{bubbles:true,view:frame,clientX:Math.round(rr110.right-20),clientY:Math.round(rr110.top+5)}));mouse110(r110,0);
+    var v110=pop110().getBoundingClientRect();check(popOn() && Math.min(Math.abs(v110.left-Math.round(rr110.right-20)),Math.abs(v110.right-Math.round(rr110.right-20)))<3,'detail 0 after a mouse press: placed at the press');
+    frame.npcbEscape();check(!popOn() && !id('race-page').hidden,'Esc closes the popup first');
+    // keyboard: the focused row, Enter, Enter
+    t126+=5000;row110('Breton').click();frame.npcbEscape();row110('Breton').focus();key110('Enter');
+    check(popOn() && doc.activeElement===id('race-pop-apply'),'Enter on a race: the popup, Apply focused');
+    doc.activeElement.click();check(!q110().hidden && q110().classList.contains('at-mouse') && doc.activeElement===id('cancel'),'Enter again: the question, Cancel focused');
+    t126+=1000;frame.npcbEscape();check(doc.activeElement===row110('Breton'),'Esc gives the focus back to the row');key110('ArrowDown');check(row110('Nord').className==='selected' && doc.activeElement.getAttribute('data-race')!==null,'Down walks to the next race');
+    // Group Edit popup
+    group110([]);mouse110(row110('NordChild'));check(popOn() && pop110().textContent==='Change 2 to: Nord Child\u2026','group popup names the count and the child race');
+    t126+=1000;mouse110(id('race-pop-apply'));var s112=sent.length;t126+=1000;id('apply').click();check(sent.length===s112+1 && /3:NordChild:0,3$/.test(lastSent()),'group popup sends the group change');
+    // ---- 1.1.0-test17: every question opens at the mouse, next to what asked it ----
+    t126+=5000;
+    var mq={mx:0,my:0}; // where the last mouse click was
+    function tick17() { t126+=1000; }
+    function click17(b) { tick17();var o=mouse110(b,1);mq.mx=o.clientX;mq.my=o.clientY;return o; }
+    function dlg17(sec) { return id(sec||'confirmation').querySelector('.dialog'); }
+    // On screen, pointer outside, the button (looked up again) not covered, both buttons in view.
+    function near17(what,bid,sec) {
+      var s=id(sec||'confirmation'),r=dlg17(sec).getBoundingClientRect(),a=bid&&(typeof bid==='function'?bid():id(bid)).getBoundingClientRect(),H=frame.innerHeight,W=frame.innerWidth;
+      check(!s.hidden && s.classList.contains('at-mouse'),what+': at the mouse');
+      check(r.left>=0 && r.top>=0 && r.right<=W && r.bottom<=H,what+': on screen '+[r.left,r.top,r.right,r.bottom].join(' '));
+      check(!(mq.mx>r.left && mq.mx<r.right && mq.my>r.top && mq.my<r.bottom),what+': the pointer is not in the box');
+      if (a) check(a.width>0 && !(r.left<a.right && r.right>a.left && r.top<a.bottom && r.bottom>a.top),what+': the button is not covered');
+      Array.prototype.forEach.call(dlg17(sec).querySelectorAll('.toolbar button'),function(b){var q=b.getBoundingClientRect();check(q.width>0 && q.top>=r.top && q.bottom<=r.bottom+1,what+': its buttons are in view');});
+    }
+    function closed17() { return id('confirmation').hidden && !id('confirmation').classList.contains('at-mouse') && dlg17().style.left===''; }
+    // Opens by mouse and by keyboard, closes by Esc, an outside click, a scroll of the page and a change of Actor.
+    k110++;model.session='170a';model.result='';model.npaInstalled=false;
+    model.slots.forEach(function(s,i){s.name='Anna'+i;s.state=i===1?'Deployed':'Backstage';s.canDeploy=s.canRecall=s.canReset=s.canRename=s.canRace=s.canSpells=s.canBehaviour=true;s.behaviour=beh(i===2?{dead:1}:{});s.child=false;s.pendingSave='';});
+    frame.npcbReceive(JSON.stringify(model));
+    function actor17(i,tab) { id('nav-roster').click();id('rows').children[i].querySelector('button').click();if(tab)id(tab).click();tick17(); }
+    actor17(0,'tab-stats');
+    check(['npc-rename','npc-deploy','npc-recall','npc-reset','npc-revive','preset-save','preset-load'].every(function(k){return !!doc.getElementById(k);}),'every asking button on Overview has an id');
+    var s17=sent.length;
+    click17(id('npc-deploy'));near17('Deploy','npc-deploy');
+    check(id('confirm-title').textContent==='Deploy Anna0?' && say()==='Brings Anna0 from the backstage room to where you stand.' && doc.activeElement===id('cancel'),'Deploy says what happens, Cancel focused');
+    check(Math.min(Math.abs(dlg17().getBoundingClientRect().left-mq.mx),Math.abs(dlg17().getBoundingClientRect().right-mq.mx))<2,'a corner of the box is at the pointer');
+    // the second half of a double-click does nothing; later a click elsewhere closes it and still does its job
+    mouse110(id('tab-follower'));check(!id('confirmation').hidden && id('tab-stats').className==='active','a click within 0.4 s is swallowed');
+    click17(id('tab-follower'));check(closed17() && id('tab-follower').className==='active' && sent.slice(s17).every(function(x){return x.indexOf('|deploy|')===-1;}),'a click elsewhere closes it, and still opens the tab');
+    actor17(0,'tab-stats');click17(id('npc-deploy'));tick17();click17(id('npc-recall'));near17('Recall after Deploy','npc-recall');
+    check(id('confirm-title').textContent==='Send Anna0 back to its station?' && say()==='Seats Anna0 on its own backstage plinth again.','another button moves the question to itself');
+    tick17();frame.npcbEscape();check(closed17() && doc.activeElement===id('npc-recall') && !id('npc').hidden,'Esc closes only the question and gives the focus back to the button');
+    id('npc-deploy').focus();key110('Enter',id('npc-deploy'));id('npc-deploy').click();mq.mx=mq.my=-9;near17('Deploy by keyboard','npc-deploy');check(doc.activeElement===id('cancel'),'by keyboard: beside the button, Cancel focused');
+    key110('ArrowLeft');check(doc.activeElement===id('apply'),'Left goes to the confirm button');key110('ArrowRight');check(doc.activeElement===id('cancel'),'Right goes back to Cancel');
+    var held=new frame.KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});doc.activeElement.dispatchEvent(held);check(held.defaultPrevented,'a held Enter does not run through');
+    tick17();id('cancel').click();check(closed17() && doc.activeElement===id('npc-deploy'),'Cancel by keyboard gives the focus back');
+    click17(id('npc-deploy'));tick17();frame.dispatchEvent(new frame.Event('resize'));check(closed17(),'a new window size closes it');
+    click17(id('npc-deploy'));model.slots[0].stats=null;model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));check(!id('confirmation').hidden,'a refresh of the same page keeps it');
+    tick17();var s18=sent.length;id('apply').click();check(lastSent()==='1|170a|deploy|0|' && sent.length===s18+1 && closed17(),'confirming sends Deploy once');
+    model.session='170b';frame.npcbReceive(JSON.stringify(model));
+    actor17(1,'tab-stats');click17(id('npc-deploy'));check(id('confirm-title').textContent==='Move Anna1 to you?' && say()==='Brings Anna1 to you from where it is now. It does not go back there by itself.','already out: Move, and that it does not go back');
+    tick17();click17(id('npc-recall'));check(id('confirm-title').textContent==='Recall Anna1 backstage?' && say()==='Sends Anna1 back to its place in the backstage room.','Recall says where it goes');tick17();frame.npcbEscape();
+    // two questions: Reset and Revive
+    var kids=Array.prototype.map.call(dlg17().children,function(e){return e.id;});
+    check(kids.indexOf('confirm-title')<kids.indexOf('confirm-warning') && kids.indexOf('confirm-warning')<kids.indexOf('confirm-npa') && kids.indexOf('confirm-npa')<kids.indexOf('confirm-caution') && kids.indexOf('confirm-caution')<kids.indexOf('confirm-description') && kids.indexOf('confirm-description')<kids.indexOf('keep-label'),'order: title, red, yellow, explanation, tick boxes');
+    actor17(0,'tab-stats');click17(id('npc-reset'));near17('Reset','npc-reset');check(id('apply').textContent==='Continue…' && say().indexOf('inventory')===-1 && id('confirm-warning').textContent.indexOf('is dead')===-1,'Reset of a living Actor: nothing about a dead one');
+    click17(id('apply'));near17('Reset, second question');check(id('confirm-title').textContent==='ARE YOU SURE?' && doc.activeElement===id('cancel'),'Reset asks twice, Cancel focused');
+    mouse110(id('tab-follower'));check(!id('confirmation').hidden,'the second question has the 0.4 s guard too');
+    tick17();frame.npcbEscape();check(closed17() && doc.activeElement===id('npc-reset'),'Esc in the second question: back to the Reset button');
+    actor17(2,'tab-stats');click17(id('npc-reset'));check(id('confirm-warning').textContent.indexOf('Anna2 is dead: it is revived first, which deletes ALL items in its inventory.')!==-1 && say().indexOf('inventory')===-1,'Reset of a dead Actor: the inventory in red');tick17();frame.npcbEscape();
+    click17(id('npc-revive'));near17('Revive','npc-revive');click17(id('apply'));near17('Revive, second question');tick17();click17(id('apply'));check(lastSent()==='1|170b|revive|2|','Revive sent after both');
+    // boxes with a text field
+    model.session='170c';frame.npcbReceive(JSON.stringify(model));actor17(0,'tab-stats');
+    click17(id('npc-rename'));near17('Rename','npc-rename');check(doc.activeElement===id('name') && id('confirmation').classList.contains('typed'),'Rename: its text box focused, light veil');
+    id('name').value='Typed';click17(id('confirmation'));check(!id('confirmation').hidden && id('name').value==='Typed','Rename: a click outside keeps the box and the text');
+    id('name').value=' ';id('apply').click();check(id('validation').textContent!=='' && dlg17().getBoundingClientRect().bottom<=frame.innerHeight,'Rename: a refused name is explained, the box stays on screen');
+    id('name').focus();key110('ArrowLeft');check(doc.activeElement===id('name'),'Rename: Left stays in the text');
+    tick17();frame.npcbEscape();check(closed17() && doc.activeElement===id('npc-rename'),'Rename: Esc closes it, focus back');
+    var p17={presets:[{id:'Penny',name:'Penny',npcName:'Penny',sex:'Male',race:'Breton',voice:'MaleEvenToned','class':'Original',style:'Original',saved:'2026-11-09 19:30',face:'none',spells:3},{id:'Anna0',name:'Anna0',npcName:'Anna0',sex:'Male',race:'Nord',voice:'MaleEvenToned','class':'Original',style:'Original',saved:'2026-11-08 19:30',face:'none',spells:0}]};
+    click17(id('preset-save'));near17('Save NPC','preset-save','preset-dialog');var t17=dlg17('preset-dialog');
+    frame.npcbPresets(JSON.stringify(p17));var rs=t17.getBoundingClientRect();check(!id('ps-exists').hidden && rs.top>=0 && rs.bottom<=frame.innerHeight && !(mq.mx>rs.left && mq.mx<rs.right && mq.my>rs.top && mq.my<rs.bottom),'Save NPC: the "already exists" line grows the box away from the pointer');
+    check(t17.children[1].className==='caution' && t17.children[2].className==='caution','Save NPC: its notes come first');
+    click17(id('preset-dialog'));check(!id('preset-dialog').hidden,'Save NPC: a click outside keeps it');
+    tick17();frame.npcbEscape();check(id('preset-dialog').hidden && !id('preset-dialog').classList.contains('at-mouse') && doc.activeElement===id('preset-save'),'Save NPC: Esc closes it, focus back');
+    id('preset-save').focus();key110('Enter',id('preset-save'));id('preset-save').click();var sv=sent.length;id('ps-name').dispatchEvent(new frame.KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}));check(!id('preset-dialog').hidden && sent.length===sv,'Save NPC: the held Enter that opened it does not save');tick17();id('ps-cancel').click();
+    // Load NPC page: Load (two questions), Delete, Rename
+    id('preset-load').click();frame.npcbPresets(JSON.stringify(p17));var prow=function(){return doc.querySelector('[data-pick="preset"][data-key="Penny"]');};
+    click17(prow());check(popText()==='Load…Rename…Delete…','Load NPC: a click on a saved NPC offers the three');click17(popBtn());near17('Load NPC',prow);check(say().indexOf('keeps its face if the race already matches')!==-1,'Load NPC: what happens to the face');click17(id('apply'));near17('Load NPC, second question');
+    tick17();frame.npcbEscape();check(closed17() && !id('preset-page').hidden && doc.activeElement===prow(),'Load NPC: Esc stays on the page, the saved NPC has the focus');
+    click17(prow());click17(popBtn(3));near17('Delete preset',prow);tick17();frame.npcbEscape();
+    click17(prow());click17(popBtn(2));near17('Rename preset',prow,'rename-preset-dialog');click17(id('rename-preset-dialog'));check(!id('rename-preset-dialog').hidden,'Rename preset: a click outside keeps it');
+    tick17();frame.npcbEscape();check(id('rename-preset-dialog').hidden && doc.activeElement===prow() && !id('preset-page').hidden,'Rename preset: Esc closes only the box');
+    // Spells: Remove and Unlearn all
+    frame.npcbSpellCatalog(JSON.stringify([{id:'00012FCD',name:'Flames',school:'Destruction',level:'Novice',skill:0,cost:14,conc:1,plugin:'Skyrim.esm',desc:'x'}]));
+    model.slots[0].spells={known:[['00012FCD','Flames',1,1],['0001A4CC','Telekinesis',1,1],['0001C789','Own power',0,1]]};model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));
+    actor17(0,'tab-spells');
+    click17(id('spells-unlearn'));near17('Unlearn all','spells-unlearn');
+    check(id('confirm-title').textContent==='Remove all 2 taught spells from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach 1 of the 2 again.' && say()==='There is no undo, but you can teach the other again on Teach spells. 1 spell from its own record or another mod stays.' && id('confirm-caution').hidden,'Unlearn all: how many can’t be taught again');
+    tick17();click17(id('spell-remove-0001A4CC'));near17('Remove without a tome','spell-remove-0001A4CC');var sr=sent.length;
+    check(id('confirm-title').textContent==='Remove Telekinesis from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach Telekinesis again.' && say()==='It is not in the Teach spells list.' && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('tome')===-1 && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('asks first')!==-1,'Remove asks when Actor Builder cannot teach the spell again; it claims nothing about a tome');
+    tick17();frame.npcbEscape();check(closed17() && sent.length===sr && doc.activeElement===id('spell-remove-0001A4CC'),'Esc keeps the spell');
+    click17(id('spell-remove-0001A4CC'));tick17();click17(id('apply'));check(lastSent()==='1|170c|removespell|0|0001A4CC' && closed17(),'confirmed: that spell goes');
+    model.session='170d';frame.npcbReceive(JSON.stringify(model));actor17(0,'tab-spells');sr=sent.length;click17(id('spell-remove-00012FCD'));check(closed17() && lastSent()==='1|170d|removespell|0|00012FCD','a spell with a tome goes at once');
+    // Settings: Prepare to uninstall
+    model.session='170e';frame.npcbReceive(JSON.stringify(model));id('nav-settings').click();id('stab-help').click();if(id('opt-uninstall').scrollIntoView)id('opt-uninstall').scrollIntoView();click17(id('opt-uninstall'));near17('Prepare to uninstall','opt-uninstall');
+    var cont=doc.querySelector('.content');tick17();if(cont.scrollTop>20){cont.scrollTop-=20;cont.dispatchEvent(new frame.Event('scroll'));check(closed17(),'scrolling the page closes the question');}else{frame.npcbEscape();}
+    // Group edit
+    function group17(tab) { id('nav-group').click();id('group-none').click();[0,1,2].forEach(function(i){id('group-rows').children[i].click();});id('group-edit').click();id(tab).click();tick17(); }
+    model.slots[2].canDeploy=false;model.slots[2].spells={known:[['0001A4CC','Telekinesis',1,1]]};model.slots[1].spells={known:[]};model.slots[0].spells={known:[['00012FCD','Flames',1,1]]};model.session='170f';frame.npcbReceive(JSON.stringify(model));
+    group17('tab-stats');var sg=sent.length;click17(id('group-deploy'));near17('Group Deploy','group-deploy');
+    check(id('confirm-title').textContent==='Bring 2 Actors to you?' && say()==='Brings Anna0, Anna1 to where you stand, one after another. 1 of them is already out in the world and does not go back there by itself. The other one stays where it is (not possible right now).' && sent.length===sg,'Group Deploy asks: '+say());
+    tick17();frame.npcbEscape();check(closed17() && doc.activeElement===id('group-deploy') && sent.length===sg,'Group Deploy: Esc sends nothing');
+    click17(id('group-recall'));near17('Group Recall','group-recall');check(id('confirm-title').textContent==='Recall 3 Actors backstage?' && say()==='Sends Anna0, Anna1, Anna2 back to their places in the backstage room, one after another.','Group Recall asks');tick17();frame.npcbEscape();
+    click17(id('group-reset'));near17('Group Reset','group-reset');click17(id('apply'));near17('Group Reset, second question');tick17();frame.npcbEscape();
+    click17(id('group-revive'));near17('Group Revive','group-revive');click17(id('apply'));near17('Group Revive, second question');tick17();frame.npcbEscape();
+    click17(id('group-deploy'));tick17();click17(id('apply'));check(lastSent()==='1|170f|groupaction|-1|0:0,1','Group Deploy sends once confirmed');
+    model.session='170g';frame.npcbReceive(JSON.stringify(model));group17('tab-spells');click17(id('gspell-remove-all'));near17('Group Unlearn all','gspell-remove-all');
+    check(id('confirm-warning').textContent==='Actor Builder cannot teach 1 of the 2 again.','Group Unlearn all: how many can’t be taught again');click17(id('apply'));near17('Group Unlearn all, second question');tick17();frame.npcbEscape();
+    check(closed17() && doc.activeElement===id('gspell-remove-all'),'Group Unlearn all: Esc back to the button');
+    // the race question from the box (test17 also had an Apply button on the left)
+    one110([],'Nord');click17(row110('Breton'));click17(popBtn());near17('race question',function(){return row110('Breton');});check(id('confirm-title').textContent==='Change Anna0 to Breton?','race question from the box');
+    click17(row110('NordVampire'));check(closed17() && popOn(),'a click on another race closes it and shows that race’s button');tick17();frame.npcbEscape();
+    group110([]);click17(row110('NordVampire'));click17(popBtn());near17('race question, group with a tick box',function(){return row110('NordVampire');});tick17();frame.npcbEscape();
+    // ---- 1.1.0-test18: one small box for every list (Build 2) ----
+    function lrow18(list,key) { return doc.querySelector('[data-pick="'+list+'"][data-key="'+key+'"]'); }
+    function hit18(list,key) { var r=lrow18(list,key);r.scrollIntoView({block:'center'});return r.querySelector('button.pick')||r; }
+    function ready18(session) {
+      model.session=session;model.result='';model.commandCount=1;model.busy=false;
+      model.slots.forEach(function(s,i){s.canClass=s.canCombatStyle=s.canVoice=s.canSpells=s.canBehaviour=s.canRace=s.canSocial=true;s['class']='Original';s.combatStyle='Original';s.voice=i<10?'MaleEvenToned':'FemaleYoungEager';s.social='F0M0R0T0W0';s.pendingSocial='';s.survivalPending=undefined;s.behaviour=beh({});s.spells={known:[['00012FCD','Flames',1,1]],skills:[15,15,15,15,15]};});
+      frame.npcbReceive(JSON.stringify(model));
+    }
+    var an18=0;function answer18(text) { an18++;model.commandCount=(model.commandCount||0)+1;model.result=text+' ';frame.npcbReceive(JSON.stringify(model));model.result='';model.pollTick=an18;frame.npcbReceive(JSON.stringify(model)); }
+    // The small box: on screen, not over its row, not under the pointer, its buttons in view.
+    function box18(what,list,key,o) {
+      var r=id('race-pop').getBoundingClientRect(),a=lrow18(list,key).getBoundingClientRect();
+      check(popOpen(),what+': a click opens the box');
+      check(r.left>=0 && r.top>=0 && r.right<=frame.innerWidth && r.bottom<=frame.innerHeight,what+': the box is on screen');
+      check(!(r.left<a.right-1 && r.right>a.left+1 && r.top<a.bottom-1 && r.bottom>a.top+1),what+': the row is not covered');
+      if(o)check(!(o.clientX>r.left && o.clientX<r.right && o.clientY>r.top && o.clientY<r.bottom),what+': the pointer is not in the box');
+      Array.prototype.forEach.call(id('race-pop').querySelectorAll('button'),function(b){var q=b.getBoundingClientRect();check(q.top>=r.top && q.bottom<=r.bottom+1 && q.left>=r.left && q.right<=r.right+1,what+': its buttons are whole');check(o===undefined || !!b.getAttribute('data-tip'),what+': a tip on each');});
+    }
+    // Every list that applies at once: mouse, the 0.4 s guard, double-click, then the keyboard alone.
+    function list18(what,list,a,b,text,wire,answerText) {
+      var before=sent.length,o=click17(hit18(list,a));box18(what,list,a,o);
+      check(popText().indexOf(text)===0,what+': the box reads "'+popText()+'"');
+      mouse110(popBtn(),2);check(sent.length===before && popOpen(),what+': the second half of a double-click presses nothing');
+      click17(popBtn());check(sent.length===before+1 && lastSent().indexOf(wire)!==-1 && !popOpen(),what+': its button sends once ('+lastSent()+')');
+      answer18(answerText);for(var n=0;n<3;n++)answer18('ok');
+      model.session+='x';frame.npcbReceive(JSON.stringify(model));
+    }
+    function keys18(what,list,a,wire) {
+      tick17();var el=hit18(list,a);el.focus();var rows=Array.prototype.slice.call(doc.querySelectorAll('[data-pick="'+list+'"]')),at=rows.indexOf(lrow18(list,a)),below=rows[at+1];
+      check(below && below.getBoundingClientRect().top>=rows[at].getBoundingClientRect().bottom-2,what+': the next row is the one below on screen');
+      var want=below.getAttribute('data-key');key110('ArrowDown');
+      check(doc.activeElement===hit18(list,want) && !popOpen(),what+': Down goes one row down, no box yet');
+      check(doc.querySelectorAll('[data-pick="'+list+'"][tabindex="0"],[data-pick="'+list+'"] > button[tabindex="0"]').length===1,what+': one row in the Tab order');
+      key110('ArrowUp');check(doc.activeElement===hit18(list,a),what+': Up goes back');
+      var before=sent.length;key110('Enter');box18(what+' by keyboard',list,a,undefined);check(sent.length===before && doc.activeElement===popBtn(),what+': Enter opens the box, first button focused, nothing sent');
+      var h=new frame.KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});doc.activeElement.dispatchEvent(h);check(h.defaultPrevented,what+': a held Enter does not run through');
+      tick17();frame.npcbEscape();check(!popOpen() && doc.activeElement===hit18(list,a),what+': Esc closes only the box, focus back on the row');
+      key110('Enter');if(wire){popBtn().click();check(sent.length===before+1 && lastSent().indexOf(wire)!==-1,what+': Enter again sends it ('+lastSent()+')');for(var n=0;n<4;n++)answer18('ok');}else{tick17();frame.npcbEscape();}
+    }
+    function open18(tab,button,many,session) { ready18(session);if(many)group17(tab);else actor17(0,tab);if(button)id(button).click();tick17(); }
+    function classInfo18() { live.slot=0;frame.npcbClassInfo(JSON.stringify(live)); }
+    function styleInfo18() { sty.slot=0;frame.npcbStyleInfo(JSON.stringify(sty)); }
+    function voiceInfo18() { frame.npcbVoiceInfo(JSON.stringify(vinfo(0,false,'MaleEvenToned'))); }
+    var cat18=[['0002DD2A','Sparks','Destruction'],['0005AD5E','Oakflesh','Alteration'],['00012FCD','Flames','Destruction']].map(function(x){return {id:x[0],name:x[1],school:x[2],av:20,level:'Novice',skill:0,desc:'x',ai:0,cost:14,conc:1,plugin:'Skyrim.esm',tome:'x'};});
+    function spells18() { frame.npcbSpellCatalog(JSON.stringify(cat18)); }
+    frame.npcbOptions(JSON.stringify({page:{textSize:100,classFilter:'',spellFilter:'',spellPlugins:[],perkPlugins:[],showCk:false,imported:true}}));
+    [false,true].forEach(function(many) {
+      var g=many?'Group ':'',to=many?' to 3':'',p=many?'group-':'npc-',s='180'+(many?'g':'a');
+      var go=function(tab,b,info){open18(tab,b,many,s+Math.random().toString(36).slice(2,7));if(info)info();};
+      go('tab-combat',p+'class',classInfo18);list18(g+'Class','class','Monk','Assassin','Apply'+to+': Monk','|class|0|Monk','set');
+      go('tab-combat',p+'class',classInfo18);keys18(g+'Class','class','Assassin','|class|0|Assassin');
+      go('tab-combat',p+'style',styleInfo18);list18(g+'Combat style','style','Mage','','Apply'+to+': Mage','|combatstyle|0|Mage','set');
+      go('tab-combat',p+'style',styleInfo18);keys18(g+'Combat style','style','Archer','|combatstyle|0|Archer');
+      go('tab-biology',many?'group-voice-male':'npc-voice',voiceInfo18);list18(g+'Voice','voice','MaleNord','','Apply'+to+': Nord (male)','|voice|0|MaleNord','set');
+      go('tab-biology',many?'group-voice-male':'npc-voice',voiceInfo18);keys18(g+'Voice','voice','MaleNord','|voice|0|MaleNord');
+      go('tab-behaviour',p+'confidence');list18(g+'Personality','behaviour','0','','Apply'+to+': Cowardly','|personality|0|C0','set');
+      go('tab-behaviour',p+'confidence');keys18(g+'Personality','behaviour','1','|personality|0|C1');
+      go('tab-combat',p+'survival');list18(g+'Survival','behaviour','3','','Apply'+to+' when the menu closes: Mortal','|survival|0|3','set');
+      go('tab-spells',many?'':'spells-teach',spells18);list18(g+'Spell',many?'gspell':'spell','0002DD2A','','Teach'+to+': Sparks','|teachspell|0|0002DD2A','Taught');
+      go('tab-spells',many?'':'spells-teach',spells18);keys18(g+'Spell',many?'gspell':'spell','0005AD5E','|teachspell|0|0005AD5E');
+      // double-click: straight to it; with a warning it only opens the box
+      go('tab-combat',p+'class',classInfo18);var d=sent.length;click17(hit18('class','Monk'));t126+=150;mouse110(hit18('class','Monk'),2);check(sent.length===d+1 && lastSent().indexOf('|class|0|Monk')!==-1 && !popOpen(),g+'Class: a double-click applies it');
+      go('tab-behaviour',p+'aggression');d=sent.length;click17(hit18('behaviour','3'));t126+=150;mouse110(hit18('behaviour','3'),2);t126+=600;
+      check(sent.length===d && popOpen() && id('race-pop').querySelector('.danger') && popBtn().textContent.indexOf('I understand, apply'+to+': Frenzied')===0,g+'Aggression Frenzied: a double-click applies nothing, the warning shows');
+      click17(popBtn());check(sent.length===d+1 && lastSent().indexOf('|personality|0|A3')!==-1,g+'Aggression Frenzied: its button applies it');
+    });
+    open18('tab-behaviour','npc-aggression',false,'180z');check(hit18('behaviour','3').getAttribute('data-tip').indexOf('warning')!==-1 && hit18('behaviour','0').getAttribute('data-tip').indexOf('double-click')!==-1,'a warned option\u2019s tip does not promise a double-click');
+    // Group edit relationship
+    open18('tab-follower','',true,'181');list18('Group Relationship','rank','3','','Save for 3: Ally','|social|0|F0M0R3','saved');
+    open18('tab-follower','',true,'181b');keys18('Group Relationship','rank','2','|social|0|F0M0R2');
+    open18('tab-follower','',false,'181c');var sf=sent.length;click17(hit18('rank','3'));check(!popOpen() && sent.length===sf+1 && lastSent()==='1|181c|social|0|F0M0R3','one Actor’s relationship still saves with one click, no box');
+    // counts and what cannot be done
+    ready18('182');model.slots[1]['class']='Monk';model.slots[2].canClass=false;frame.npcbReceive(JSON.stringify(model));group17('tab-combat');id('group-class').click();classInfo18();click17(hit18('class','Monk'));
+    check(popText()==='Apply to 1 of 3: Monk','group: only those that can still change count');
+    model.slots[0]['class']='Monk';model.commandCount++;frame.npcbReceive(JSON.stringify(model));check(!popOpen(),'the box closes when what it says is no longer true');
+    click17(hit18('class','Monk'));check(popText()==='None of them can change this right now.' && !popBtn(),'group: nobody left that can change');
+    // voices: the line counts arrive while the box is open and move the row
+    open18('tab-biology','npc-voice',false,'183');voiceInfo18();click17(hit18('voice','MaleNord'));check(popBtn(2).textContent==='▶ Play sample','voice box: Apply and Play sample');
+    var pv=sent.length;click17(popBtn(2));click17(popBtn(2));check(sent.slice(pv).filter(function(x){return /\|voiceplay\|/.test(x);}).length===1 && /\|voicestop\|/.test(lastSent()) && popOpen(),'Play sample, then Stop (1.1.0-test19): the box stays');
+    key110('ArrowLeft',popBtn(2));popBtn(2).focus();key110('ArrowLeft');check(doc.activeElement===popBtn(),'voice box: Left goes to Apply');key110('ArrowRight');check(doc.activeElement===popBtn(2),'voice box: Right goes to Play sample');
+    click17(hit18('voice','MaleEvenToned'));check(popText().indexOf('Already ')===0 && popBtn().textContent==='▶ Play sample','the current voice: says so, and can still be heard');
+    var more18=vinfo(0,false,'MaleEvenToned');more18.voices=more18.voices.filter(function(v){return v.key!=='MaleArgonian' && v.key!=='MaleBandit';});click17(hit18('voice','MaleNord'));var top18=lrow18('voice','MaleNord').getBoundingClientRect().top;
+    frame.npcbVoiceInfo(JSON.stringify(more18));check(Math.abs(lrow18('voice','MaleNord').getBoundingClientRect().top-top18)<=3 || !popOpen(),'voice box: closes when its row moves');frame.npcbEscape();
+    // Load NPC: keyboard, the three buttons, and a refused delete or rename
+    ready18('184');actor17(0,'tab-stats');id('preset-load').click();frame.npcbPresets(JSON.stringify(p17));tick17();keys18('Load NPC','preset','Penny','');
+    key110('Enter');key110('ArrowRight');check(doc.activeElement===popBtn(2),'Load NPC: one Right goes to Rename');key110('ArrowRight');check(doc.activeElement===popBtn(3),'and one more to Delete');
+    doc.activeElement.click();check(!id('confirmation').hidden && doc.activeElement===id('cancel') && id('confirm-title').textContent==='Delete preset "Penny"?','Delete asks, Cancel focused');
+    key110('ArrowLeft');check(doc.activeElement===id('apply'),'one Left goes to Delete preset');doc.activeElement.click();check(lastSent()==='1|184|deletepreset|-1|Penny' && id('preset-feedback').textContent==='Working…','delete sent, the page says Working');
+    answer18('Preset "Penny" could not be deleted. It is still in the list. Nothing removed (NPCBMenu.log says why).');frame.npcbPresets(JSON.stringify(p17));
+    check(id('preset-feedback').className==='danger' && id('preset-feedback').textContent.indexOf('Preset "Penny" could not be deleted.')===0 && id('preset-feedback').getBoundingClientRect().height>0 && lrow18('preset','Penny').className.indexOf('selected')!==-1,'a failed delete: red line above the list, the saved NPC is still lit');
+    check(id('preset-feedback').getBoundingClientRect().bottom<=id('preset-table').getBoundingClientRect().top+1 && frame.getComputedStyle(id('preset-feedback')).color!==frame.getComputedStyle(id('preset-title')).color,'the red line stands above the table');
+    click17(prow());click17(popBtn(2));id('rp-name').value='Other';tick17();click17(id('rp-save'));check(lastSent()==='1|184|renamepreset|-1|Penny|Other','rename sent');
+    answer18('Preset "Penny" could not be renamed. Nothing renamed (NPCBMenu.log says why).');check(id('preset-feedback').className==='danger' && lrow18('preset','Penny').className.indexOf('selected')!==-1,'a failed rename: red, the old row still lit');
+    click17(prow());click17(popBtn(3));click17(id('apply'));answer18('Preset "Penny" deleted.');frame.npcbPresets(JSON.stringify({presets:[p17.presets[1]]}));
+    check(id('preset-feedback').className==='' && id('preset-feedback').textContent.indexOf('deleted.')!==-1 && !lrow18('preset','Penny') && !popOpen(),'a delete that worked: plain line, the row is gone');
+    // 5b: closing with the hotkey takes the boxes with a text field along
+    ready18('185');actor17(0,'tab-stats');click17(id('preset-save'));check(!id('preset-dialog').hidden,'Save NPC open');model.session='185b';frame.npcbReceive(JSON.stringify(model));check(id('preset-dialog').hidden && !id('preset-dialog').classList.contains('at-mouse'),'a new opening of the menu: the Save NPC box is gone');
+    actor17(0,'tab-stats');id('preset-load').click();frame.npcbPresets(JSON.stringify(p17));click17(prow());click17(popBtn(2));check(!id('rename-preset-dialog').hidden,'Rename preset open');model.session='185c';frame.npcbReceive(JSON.stringify(model));check(id('rename-preset-dialog').hidden,'a new opening of the menu: the Rename preset box is gone');
+    // 5c: a press on the veil keeps the focus in the text field
+    actor17(0,'tab-stats');[['npc-rename','confirmation','name'],['preset-save','preset-dialog','ps-name']].forEach(function(x){click17(id(x[0]));var m=new frame.MouseEvent('mousedown',{bubbles:true,cancelable:true,clientX:2,clientY:2});id(x[1]).dispatchEvent(m);check(m.defaultPrevented && doc.activeElement===id(x[2]),x[0]+': a press on the veil keeps the text field focused');
+      var m2=new frame.MouseEvent('mousedown',{bubbles:true,cancelable:true});id(x[2]).dispatchEvent(m2);check(!m2.defaultPrevented,x[0]+': a press in the field works as usual');tick17();frame.npcbEscape();});
+    // item 132: after a mouse click the first arrow press shows its frame (the class keys, not :focus-visible)
+    doc.dispatchEvent(new frame.MouseEvent('mousedown',{bubbles:true}));click17(id('npc-deploy'));check(!doc.documentElement.classList.contains('keys') && doc.activeElement===id('cancel'),'question opened with the mouse: Cancel has the focus, no frame');
+    key110('ArrowLeft');check(doc.activeElement===id('apply') && doc.documentElement.classList.contains('keys') && frame.getComputedStyle(id('apply')).outlineStyle==='solid' && frame.getComputedStyle(id('cancel')).outlineStyle!=='solid','one Left: the frame is on the confirm button');
+    key110('ArrowRight');check(doc.activeElement===id('cancel') && frame.getComputedStyle(id('cancel')).outlineStyle==='solid' && frame.getComputedStyle(id('apply')).outlineStyle!=='solid','one Right: the frame is on Cancel');tick17();frame.npcbEscape();
+    // the game's web view sends the character after the key press: it must not press what the key press just focused
+    open18('tab-combat','npc-class',false,'186');classInfo18();hit18('class','Monk').focus();key110('Enter');var kp=new frame.KeyboardEvent('keypress',{key:'Enter',bubbles:true,cancelable:true});doc.activeElement.dispatchEvent(kp);check(popOpen() && kp.defaultPrevented,'the keypress after the opening Enter presses nothing');
+    key110('Enter');kp=new frame.KeyboardEvent('keypress',{key:'Enter',bubbles:true,cancelable:true});popBtn().dispatchEvent(kp);check(!kp.defaultPrevented,'the next Enter reaches the button');tick17();frame.npcbEscape();
+    // ---- hub review of test18 ----
+    // 1: a held Space runs no further than a held Enter (the game's web view names the key Unidentified, code 32)
+    [{key:' '},{key:'Unidentified',keyCode:32}].forEach(function(k,i){
+      open18('tab-behaviour','npc-aggression',false,'190'+i);var n=sent.length,fire=function(el,rep){var e=new frame.KeyboardEvent('keydown',Object.assign({bubbles:true,cancelable:true,repeat:rep},k));el.dispatchEvent(e);return e;};
+      hit18('behaviour','3').focus();fire(doc.activeElement,false);check(popOpen() && doc.activeElement===popBtn() && sent.length===n,'Space '+i+': opens the box, first button focused');
+      check(fire(doc.activeElement,true).defaultPrevented && popOpen() && sent.length===n,'Space '+i+': held, it does not run through');
+      t126+=600;check(!fire(doc.activeElement,false).defaultPrevented,'Space '+i+': a new press reaches the button');frame.npcbEscape();
+      actor17(0,'tab-stats');click17(id('preset-save'));check(!fire(id('ps-name'),true).defaultPrevented,'Space '+i+': held in a text field it still types');tick17();frame.npcbEscape();
+    });
+    // 2: a quick second key press skips no red warning; a box without one takes it
+    [false,true].forEach(function(many){
+      var g=many?'group: ':'',p=many?'group-':'npc-';
+      ['2','3'].forEach(function(v){open18('tab-behaviour',p+'aggression',many,'191'+many+v);var n=sent.length;hit18('behaviour',v).focus();key110('Enter');popBtn().click();
+        check(sent.length===n && popOpen() && doc.activeElement===popBtn(),g+'aggression '+v+': a quick second Enter presses nothing');
+        t126+=600;popBtn().click();check(sent.length===n+1 && lastSent().indexOf('|personality|0|A'+v)!==-1,g+'aggression '+v+': a later one applies');for(var q=0;q<4;q++)answer18('ok');});
+      open18('tab-behaviour',p+'aggression',many,'192'+many);var m=sent.length;hit18('behaviour','0').focus();key110('Enter');popBtn().click();check(sent.length===m+1,g+'no warning: a quick second Enter applies');for(var q=0;q<4;q++)answer18('ok');
+    });
+    // 3: children get neither Lover nor Marriageable in Group edit
+    function kids18(session,list,social) { ready18(session);model.slots.forEach(function(s,i){s.child=list.indexOf(i)!==-1;if(social)s.social=social;});frame.npcbReceive(JSON.stringify(model));group17('tab-follower');tick17(); }
+    function batch18(run) { var n=sent.length;run();for(var q=0;q<4;q++)answer18('ok');return sent.slice(n).filter(function(x){return /\|social\|/.test(x);}); }
+    kids18('193a',[1]);click17(hit18('rank','4'));check(popText()==='Save for 2 of 3: Lover','one child among three: not counted for Lover ('+popText()+')');
+    var k18=batch18(function(){click17(popBtn());});check(k18.length===2 && k18[0].indexOf('|social|0|F0M0R4')!==-1 && k18[1].indexOf('|social|2|F0M0R4')!==-1,'Lover: nothing is sent for the child ('+k18.join(' ')+')');
+    kids18('193b',[1]);click17(hit18('rank','3'));check(popText()==='Save for 3: Ally','Ally counts the child');tick17();frame.npcbEscape();
+    kids18('193c',[1]);k18=batch18(function(){click17(id('fp-marriage'));});check(k18.length===2 && k18.join().indexOf('|social|1|')===-1 && k18[0].indexOf('|social|0|F0M1R1')!==-1,'Marriageable: nothing is sent for the child');
+    check(id('fp-notes').textContent.indexOf('Children among them are left out')!==-1,'the page says that children are left out');
+    ready18('193d');model.slots.forEach(function(s,i){s.child=i===1;s.social=i===1?'F0M0R0T0W0':'F0M1R1T0W0';});frame.npcbReceive(JSON.stringify(model));group17('tab-follower');tick17();
+    check(id('fp-marriage').textContent==='Marriageable: on' && !id('fp-marriage').disabled,'Marriageable: on when every adult has it');k18=batch18(function(){click17(id('fp-marriage'));});check(k18.length===3 && k18[0].indexOf('M0')!==-1,'and it can be switched off again');
+    kids18('193e',[0,1,2]);check(id('fp-marriage').disabled && id('fp-marriage').textContent==='Marriageable: not available for children','only children: Marriageable is locked');
+    k18=sent.length;click17(hit18('rank','4'));check(popText().indexOf('Not available for children')===0 && !popBtn() && sent.length===k18,'only children: Lover says why');tick17();frame.npcbEscape();
+    ready18('193f');model.slots.forEach(function(s,i){s.child=i===1;s.social=i===1?'F0M0R0T0W0':'F0M0R4T0W0';});frame.npcbReceive(JSON.stringify(model));group17('tab-follower');tick17();click17(hit18('rank','4'));check(popText().indexOf('Not available for children')===0 && !popBtn(),'the adults are Lovers already, only a child is left: says why');tick17();frame.npcbEscape();
+    model.slots.forEach(function(s){s.child=false;});
+    // 4: the line above the spell list
+    open18('tab-spells','spells-teach',false,'194');spells18();check(id('spell-teach-hint').textContent.indexOf('Click a spell for its Teach button at the mouse, or double-click it to teach it; tick several')===0 && id('spell-teach-hint').textContent.indexOf('press Enter')===-1,'Teach spells: the line says what a click does');
+    // 5: Group edit, teaching one spell keeps the ticks; teaching the ticked ones clears them
+    open18('tab-spells','',true,'195');spells18();var tk18=function(k){return lrow18('gspell',k).querySelector('.spell-tick');};
+    tk18('0005AD5E').click();check(tk18('0005AD5E').checked && id('gspell-teach').textContent.indexOf('1 spell')!==-1,'one spell ticked');
+    tick17();click17(hit18('gspell','0002DD2A'));click17(popBtn());for(var q18=0;q18<4;q18++)answer18('Taught');check(tk18('0005AD5E').checked && !id('gspell-teach').disabled,'teaching another spell from the box keeps the tick');
+    var b18=sent.length;tick17();click17(id('gspell-teach'));for(q18=0;q18<4;q18++)answer18('Taught');check(sent.slice(b18).filter(function(x){return /teachspell\|\d\|0005AD5E/.test(x);}).length===3 && !tk18('0005AD5E').checked && id('gspell-teach').disabled,'teaching the ticked spells clears the ticks');
+    // ---- 1.1.0-test19: child voices (item 130), race names (134), Stop, Space on the Overview rows ----
+    function kid19(session,o,many) { // o.child / o.childVoice: slots; o.adult: OStim or SexLab installed; o.social: slot 0
+      ready18(session);model.adultScenes=!!o.adult;
+      model.slots.forEach(function(s,i){s.child=(o.child||[]).indexOf(i)!==-1;s.childVoice=(o.childVoice||[]).indexOf(i)!==-1;s.race=s.child?'Nord Child':'Nord';if(s.childVoice)s.voice=i<10?'MaleChild':'FemaleChild';});
+      if(o.social)model.slots[0].social=o.social;
+      frame.npcbReceive(JSON.stringify(model));
+      if(many)group17(o.tab||'tab-biology');else actor17(0,o.tab||'tab-biology');
+      if(!o.tab){id(many?'group-voice-male':'npc-voice').click();frame.npcbVoiceInfo(JSON.stringify(vinfo(0,false,model.slots[0].voice)));}
+      tick17();
+    }
+    var ADULT19='Child voices are not available for adults while OStim or SexLab is installed.';
+    var head19=function(){return Array.prototype.map.call(id('voice-rows').querySelectorAll('.extra-heading'),function(x){return x.textContent;});};
+    var last19=function(){var r=id('voice-rows').children;return r[r.length-1].getAttribute('data-key');};
+    // a child Actor: suggested, never set
+    var n19=sent.length;kid19('190A',{child:[0],adult:true});
+    check(head19().join()==='Child voices' && last19()==='MaleChild' && lrow18('voice','MaleChild').previousSibling.className==='extra-heading','child voices: their own section at the bottom');
+    check(lrow18('voice','MaleChild').textContent.indexOf('suggested for Nord Child')!==-1 && lrow18('voice','MaleChild').className==='selected','a child Actor: the child voice is suggested');
+    check(!sent.slice(n19).some(function(x){return /\|voice\|/.test(x);}),'and nothing is changed by itself');
+    check(id('voice-detail').textContent.indexOf('no marriage and no Lover')!==-1 && id('voice-detail').textContent.indexOf(ADULT19)===-1,'the info box says what a child voice means');
+    var o19=click17(hit18('voice','MaleChild'));box18('Child voice','voice','MaleChild',o19);check(popBtn().textContent==='Apply: Child (male)' && !popBtn().disabled,'OStim installed, child Actor: Apply is offered ('+popText()+')');
+    click17(popBtn());check(lastSent()==='1|190A|voice|0|MaleChild','and sends the voice');answer18('Voice set to MaleChild.');
+    click17(hit18('voice','MaleNord'));tick17();frame.npcbEscape();id('voice-search').value='nord';id('voice-search').oninput();check(head19().length===0,'a search that finds no child voice shows no empty section');id('voice-search').value='';id('voice-search').oninput();
+    id('voice-table').querySelector('[data-sort="lines"]').click();id('voice-table').querySelector('[data-sort="lines"]').click();check(last19()==='MaleChild' && head19().join()==='Child voices','sorting keeps the section at the bottom');
+    // an adult with OStim or SexLab: greyed out, the reason, still to be heard
+    kid19('190B',{adult:true});var r19=lrow18('voice','MaleChild');
+    check(r19.className.indexOf('unused')!==-1 && r19.getAttribute('aria-disabled')==='true' && r19.getAttribute('data-tip')===ADULT19 && Number(frame.getComputedStyle(r19.children[0]).opacity)<1,'an adult with OStim installed: the row is grey and says why');
+    n19=sent.length;click17(hit18('voice','MaleChild'));check(id('race-pop').textContent.indexOf(ADULT19)===0 && popBtn().textContent==='▶ Play sample' && !popBtn(2) && sent.length===n19,'its box says why, no Apply, Play sample stays');
+    t126+=100;mouse110(hit18('voice','MaleChild'),2);check(sent.length===n19,'a double-click applies nothing');tick17();frame.npcbEscape();
+    check(id('voice-detail').querySelector('.caution').textContent===ADULT19,'the info box says it too');
+    check(lrow18('voice','MaleNord').textContent.indexOf('suggested for Nord')!==-1 && lrow18('voice','MaleChild').textContent.indexOf('suggested')===-1,'an adult gets its race voice suggested');
+    // an adult without them: allowed, with the marriage note only when something changes
+    kid19('190C',{});click17(hit18('voice','MaleChild'));check(lrow18('voice','MaleChild').className.indexOf('unused')===-1 && popBtn().textContent==='Apply: Child (male)' && !id('race-pop').querySelector('p'),'no OStim or SexLab: an adult can have it');
+    kid19('190D',{social:'F1M1R4T0W0'});click17(hit18('voice','MaleChild'));check(id('race-pop').querySelector('.caution').textContent==='With a child voice: Marriageable goes off and Lover becomes Ally.' && popBtn().textContent==='Apply: Child (male)','an Actor that is Marriageable or a Lover: the box says what goes');tick17();frame.npcbEscape();
+    kid19('190E',{social:'F1M0R4T0W1'});click17(hit18('voice','MaleChild'));check(id('race-pop').textContent.indexOf('Your spouse cannot get a child voice.')===0 && !popBtn(2),'the spouse: refused with the reason');tick17();frame.npcbEscape();
+    // Group edit: only those that can, the others named
+    kid19('190F',{child:[1],adult:true},true);click17(hit18('voice','MaleChild'));check(popBtn().textContent==='Apply to 1 of 3: Child (male)','group: only the child counts ('+popText()+')');
+    n19=sent.length;click17(popBtn());for(var q19=0;q19<4;q19++)answer18('Voice set to MaleChild.');var g19=sent.slice(n19).filter(function(x){return /\|voice\|/.test(x);});
+    check(g19.length===1 && g19[0]==='1|190F|voice|1|MaleChild','group: sent only for the child ('+g19.join(' ')+')');
+    kid19('190G',{adult:true},true);check(lrow18('voice','MaleChild').className.indexOf('unused')!==-1,'group of adults: grey');click17(hit18('voice','MaleChild'));check(id('race-pop').textContent.indexOf(ADULT19)===0 && popBtn().textContent==='▶ Play sample','and says why');tick17();frame.npcbEscape();
+    // grown up with a child voice and no voice of its race: its own voice
+    check(V.suggestedVoice({race:'Redguard',female:true,voice:'FemaleChild'})==='Original' && V.suggestedVoice({race:'Nord',female:true,voice:'FemaleChild'})==='FemaleNord' && V.suggestedVoice({race:'Breton Child',female:true,child:true})==='FemaleChild','suggestions for children and for grown-up Actors');
+    // marriage and Lover are off with a child voice, whatever the race
+    kid19('190H',{childVoice:[0],tab:'tab-follower'});check(id('fp-marriage').disabled && id('fp-marriage').textContent==='Marriageable: not available with a child voice' && id('fp-notes').textContent.indexOf('Pick another voice first')!==-1 && id('fp-childfight').hidden,'adult with a child voice: Marriageable locked, the note names the voice');
+    n19=sent.length;click17(hit18('rank','4'));check(sent.length===n19 && rankTip19()==='Not available with a child voice: Marriageable and Lover. Ally is the highest relationship. Pick another voice first.','Lover is grey and says why');
+    function rankTip19() { return lrow18('rank','4').getAttribute('data-tip'); }
+    click17(hit18('rank','3'));check(lastSent()==='1|190H|social|0|F0M0R3','Ally is allowed');
+    kid19('190I',{childVoice:[1],tab:'tab-follower'},true);click17(hit18('rank','4'));check(popText()==='Save for 2 of 3: Lover' && id('fp-notes').textContent.indexOf('Actors with a child voice among them are left out')!==-1,'group: the one with a child voice is left out of Lover');tick17();frame.npcbEscape();
+    kid19('190J',{childVoice:[0],child:[1],tab:'tab-follower'},true);check(id('fp-notes').textContent.indexOf('Children and Actors with a child voice among them')!==-1,'group: both kinds are named');
+    // race names
+    kid19('190K',{child:[0],tab:'tab-stats'});check(id('npc').textContent.indexOf('Nord Child')!==-1,'Overview: Race says Nord Child');
+    check(V.sameRace({race:'Nord Child',child:true},{name:'Nord Child',child:true}) && V.sameRace({race:'Nord',child:true},{name:'Nord',child:true}) && !V.sameRace({race:'Nord Child',child:true},{name:'Nord'}) && !V.sameRace({race:'Nord'},{name:'Nord Child',child:true}),'a child race is never its adult race');
+    check(V.raceFullName({name:'Nord Child',child:true})==='Nord Child' && V.raceFullName({name:'Nord',child:true})==='Nord Child' && V.raceLabel('BretonChild')==='Breton Child','never "Nord Child Child"');
+    id('nav-group').click();check(id('group-rows').children[0].textContent.indexOf('Nord Child')!==-1,'Group edit table: Nord Child');
+    id('nav-roster').click();check(id('rows').children[0].textContent.indexOf('Nord Child')!==-1,'Actors list: Nord Child');
+    // Play sample / Stop
+    kid19('190L',{});click17(hit18('voice','MaleNord'));click17(popBtn(2));check(lastSent()==='1|190L|voiceplay|0|MaleNord' && popBtn(2).textContent==='■ Stop' && popOpen(),'Play sample becomes Stop');
+    frame.npcbVoicePlayed(JSON.stringify({ok:true,text:'Hm?'}));check(popOpen() && id('voice-sample').textContent==='Playing: “Hm?”' && popBtn(2).textContent==='■ Stop','playing: the box stays, Stop is there');
+    frame.npcbVoiceState('1');check(popBtn(2).textContent==='■ Stop','still sounding: Stop stays');
+    click17(popBtn(2));check(lastSent()==='1|190L|voicestop|-1|' && popBtn(2).textContent==='▶ Play sample' && id('voice-sample').textContent==='Played: “Hm?”' && popOpen(),'Stop: the line stops, Play sample is back');
+    click17(popBtn(2));frame.npcbVoicePlayed(JSON.stringify({ok:true,text:'Hm?'}));frame.npcbVoiceState('0');check(popBtn(2).textContent==='▶ Play sample' && id('voice-sample').textContent==='Played: “Hm?”','the end of the line brings Play sample back by itself');
+    click17(popBtn(2));frame.npcbVoicePlayed(JSON.stringify({ok:false,message:'No sample.'}));check(popBtn(2).textContent==='▶ Play sample' && id('voice-sample').textContent==='No sample.','a line that cannot play: no Stop');
+    click17(popBtn(2));click17(popBtn(2));frame.npcbVoicePlayed(JSON.stringify({ok:true,text:'Hm?'}));check(popBtn(2).textContent==='▶ Play sample','stopped before the answer came: it does not say Playing');
+    click17(popBtn(2));click17(hit18('voice','MaleBrute'));check(popBtn(2).textContent==='▶ Play sample','another voice, while one plays: Play sample');tick17();frame.npcbEscape();
+    // Space (as the game's web view names it) and Enter on the rows of the Overview and Personality
+    var press19=function(el,k,rep){var e=new frame.KeyboardEvent('keydown',Object.assign({bubbles:true,cancelable:true,repeat:!!rep},k));el.dispatchEvent(e);return e;};
+    [{key:' '},{key:'Unidentified',keyCode:32},{key:'Enter'}].forEach(function(k,i){
+      kid19('19M'+i,{tab:'tab-stats'});var row=Array.prototype.filter.call(doc.querySelectorAll('tr.link'),function(x){return x.children[0].textContent==='Race: ';})[0];
+      check(press19(row,k,true).defaultPrevented && id('race-page').hidden,'row key '+i+': a held key opens nothing');press19(row,k);check(!id('race-page').hidden,'row key '+i+': the Overview row opens Race');
+      kid19('19N'+i,{tab:'tab-behaviour'},true);row=id('group-behaviour-table');if(row){press19(row.querySelector('tr'),k);check(!!lrow18('behaviour','0'),'row key '+i+': the group Personality row opens its table');}
+    });
+    model.adultScenes=false;model.slots.forEach(function(s){s.child=s.childVoice=false;s.race='Nord';});
+    // nothing left anywhere that asks in the middle by itself: a question with no click to open at still works there
+    key110('F9');frame.npcbValidation.groupConfirm('Plain?','Text','',function(){});check(!id('confirmation').hidden && !id('confirmation').classList.contains('at-mouse'),'no click: the middle of the screen');id('cancel').click();
     frame.Date.now=realNow;
     document.getElementById('result').textContent='PASS '+count+' browser interaction checks';
   } catch(error) { document.getElementById('result').textContent='FAIL '+error.stack+' | Last passed check: '+lastPassed; }

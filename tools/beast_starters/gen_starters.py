@@ -142,3 +142,7 @@ for key, (race, sex, npc) in STARTERS.items():
     report[key] = {'source': '%s %08X' % (edid(nf), npc), 'race': edid(rf),
                    'parts': [hdpt[h][1] for h in heads], 'hair': '%06X' % hair, 'skin': '%08X' % skin, 'weight': weight}
 print(json.dumps(report, indent=1))
+# The eight child starter looks go into the same folder.
+import subprocess
+subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gen_child_starters.py'),
+                OUT, ESM], check=True)

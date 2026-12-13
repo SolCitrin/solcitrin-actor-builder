@@ -1,0 +1,23 @@
+{
+  "type": "bundle",
+  "id": "npcb.backstage",
+  "author": "SolCitrin",
+  "version": "0.3.0",
+  "min_skyrimnet_version": "0.25.0",
+  "title": "SolCitrin Actor Builder",
+  "tagline": "Leaves backstage Actors out, and keeps romance away from Actors with a child voice.",
+  "description": "Optional SolCitrin Actor Builder integration. Actors who are backstage take no part and form no new memories (existing tasks and memories stay). An Actor with one of the game's child voices gets a line that rules out romance. Needs NPCBuilder.esp.",
+  "tags": [
+    "filters",
+    "npc",
+    "prompts"
+  ],
+  "nsfw": false,
+  "mods": [
+    {
+      "name": "SolCitrin Actor Builder",
+      "file": "NPCBuilder.esp",
+      "required": true
+    }
+  ]
+}

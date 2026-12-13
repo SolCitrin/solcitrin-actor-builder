@@ -149,8 +149,10 @@ namespace NPCB::BugReport
             std::error_code error;
             const auto folder = SkseFolder();
             if (folder.empty() || !fs::is_directory(folder, error)) { return files; }
-            for (const auto& entry : fs::directory_iterator(folder, error)) {
-                if (entry.is_regular_file(error) && CrashFileName(Utf8(entry.path().filename()))) { files.push_back(entry.path()); }
+            fs::directory_iterator it(folder, error); // 1.1.0-test18: stepped with increment(error), so it cannot throw
+            for (const fs::directory_iterator end; !error && it != end; it.increment(error)) {
+                std::error_code entryError;
+                if (it->is_regular_file(entryError) && CrashFileName(Utf8(it->path().filename()))) { files.push_back(it->path()); }
             }
             std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) { return a.filename() > b.filename(); });
             if (files.size() > count) { files.resize(count); }

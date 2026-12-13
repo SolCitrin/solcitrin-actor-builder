@@ -2,6 +2,7 @@
 #include <SKSE/SKSE.h>
 #include "VampireExtras.h"
 #include "RaceTable.h"
+#include "StartupState.h"
 #include "BaseAbilities.h"
 #include <algorithm>
 #include <array>
@@ -245,9 +246,11 @@ namespace NPCB::VampireExtras
         if (removedSun) {
             // The game takes the ability's effects off over the next frames: check for a left-behind penalty in 3 s.
             { std::scoped_lock lock(sunMutex); removedAt[index] = std::chrono::steady_clock::now(); }
-            std::thread([slot] {
+            std::thread([slot, token = Startup::generation.load()] { // 1.1.0: never acts in a save loaded meanwhile
                 std::this_thread::sleep_for(std::chrono::seconds(3));
-                if (auto* tasks = SKSE::GetTaskInterface()) { tasks->AddTask([slot] { Sync(slot, "after the sun ability was removed"); }); }
+                if (auto* tasks = SKSE::GetTaskInterface()) {
+                    tasks->AddTask([slot, token] { if (token == Startup::generation.load()) { Sync(slot, "after the sun ability was removed"); } });
+                }
             }).detach();
         } else if (!vampire) {
             // Settled on a normal race: no sun ability, nothing left behind (the check above ran): stop watching.

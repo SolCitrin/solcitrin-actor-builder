@@ -43,6 +43,7 @@ String Function ChangeRace(Int index, String raceKey) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotRace(index, raceKey))
 EndFunction
 
@@ -51,6 +52,7 @@ String Function ResetSlot(Int index) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ResetMenuSlot(index))
 EndFunction
 
@@ -60,6 +62,7 @@ String Function PrepareUninstall() Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.PrepareUninstall())
 EndFunction
 
@@ -68,6 +71,7 @@ String Function ChangeVoice(Int index, String voiceKey) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotVoice(index, voiceKey))
 EndFunction
 
@@ -76,6 +80,7 @@ String Function SetSocial(Int index, Bool follower, Bool marriage, Int rank) Glo
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.SetMenuSlotSocial(index, follower, marriage, rank))
 EndFunction
 
@@ -155,6 +160,7 @@ String Function ReviveSlot(Int index) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ReviveMenuSlot(index))
 EndFunction
 
@@ -172,6 +178,7 @@ String Function ChangeClass(Int index, String classKey) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotClass(index, classKey))
 EndFunction
 
@@ -198,6 +205,7 @@ String Function ChangeCombatStyle(Int index, String styleKey) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotCombatStyle(index, styleKey))
 EndFunction
 
@@ -224,6 +232,7 @@ String Function ChangeRaceKeepFace(Int index, String raceKey) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotRace(index, raceKey, True))
 EndFunction
 
@@ -254,7 +263,8 @@ String Function AfterMenu(Int kind, Int index, String text, Bool follower, Bool 
     ElseIf kind == 4
         expected = "Combat style set to "
     EndIf
-    If StringUtil.Find(result, expected) != 0 || StringUtil.Find(result, "could NOT") >= 0
+    ; 0.3.73 (item 130): a child voice that took marriage or Lover away says so.
+    If StringUtil.Find(result, expected) != 0 || StringUtil.Find(result, "could NOT") >= 0 || StringUtil.Find(result, "With a child voice:") >= 0
         Return Notify(result)
     EndIf
     Return result
@@ -283,6 +293,7 @@ String Function LoadPreset(Int index, String presetId) Global
     If controller == None
         Return Notify("controller unavailable: the preset was not loaded.")
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.LoadMenuSlotPreset(index, presetId))
 EndFunction
 
@@ -320,6 +331,7 @@ String Function RenameSlot(Int index, String newName) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return controller.RenameMenuSlot(index, newName)
 EndFunction
 
@@ -390,5 +402,15 @@ String Function RunSlotAction(Int index, Int actionCode) Global
     If controller == None
         Return "Actor Builder controller unavailable."
     EndIf
+    controller.WaitWhileBusy()
     Return Notify(controller.RunMenuSlotAction(index, actionCode))
+EndFunction
+; 1.0.1-test7 child Actors (route C): people = "Nord" / "Imperial" / "Redguard" / "Breton", or "" = back to its race.
+String Function ChangeChildRace(Int index, String people) Global
+    NPCBPoolController controller = Game.GetFormFromFile(0xA00, "NPCBuilder.esp") as NPCBPoolController
+    If controller == None
+        Return "Actor Builder controller unavailable."
+    EndIf
+    controller.WaitWhileBusy()
+    Return Notify(controller.ChangeMenuSlotChildRace(index, people))
 EndFunction

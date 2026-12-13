@@ -9,7 +9,7 @@
   var byId = function (id) { return document.getElementById(id); };
   // 0.7.11: [key, female, group] in the order of src/MenuPrototype/VoiceCatalog.h
   // (tools/test_voice_catalog.py keeps both equal). Group 0 = vanilla follower voices,
-  // 1 = follower lines from Missing Follower Dialogue Edit, 2 = none confirmed.
+  // 1 = follower lines from Missing Follower Dialogue Edit, 2 = none confirmed, 3 = child voices.
   var VOICES = [
     ['MaleArgonian', 0, 0], ['MaleBrute', 0, 0], ['MaleDarkElf', 0, 0], ['MaleDrunk', 0, 0], ['MaleEvenToned', 0, 0],
     ['MaleEvenTonedAccented', 0, 0], ['MaleKhajiit', 0, 0], ['MaleNord', 0, 0], ['MaleOrc', 0, 0], ['MaleYoungEager', 0, 0],
@@ -21,9 +21,10 @@
     ['FemaleOrc', 1, 0], ['FemaleSultry', 1, 0], ['FemaleYoungEager', 1, 0],
     ['FemaleArgonian', 1, 1], ['FemaleCommoner', 1, 1], ['FemaleCoward', 1, 1], ['FemaleElfHaughty', 1, 1], ['FemaleKhajiit', 1, 1],
     ['FemaleNord', 1, 1], ['FemaleOldGrumpy', 1, 1], ['FemaleOldKindly', 1, 1], ['FemaleShrill', 1, 1],
-    ['DLC2FemaleDarkElfCommoner', 1, 1], ['FemaleSoldier', 1, 2], ['DLC1FemaleVampire', 1, 2]
+    ['DLC2FemaleDarkElfCommoner', 1, 1], ['FemaleSoldier', 1, 2], ['DLC1FemaleVampire', 1, 2],
+    ['MaleChild', 0, 3], ['FemaleChild', 1, 3] // 1.1.0-test19 (item 130)
   ];
-  var VOICE_GROUPS = ['Vanilla follower voices', 'Follower lines via Missing Follower Dialogue Edit or a similar mod', 'No follower lines confirmed'];
+  var VOICE_GROUPS = ['Vanilla follower voices', 'Follower lines via Missing Follower Dialogue Edit or a similar mod', 'No follower lines confirmed', 'Child voices'];
   // Race (display name) -> voice suffix the menu suggests after a race change. Never applied automatically.
   var RACE_VOICES = {'Argonian': 'Argonian', 'Khajiit': 'Khajiit', 'Dark Elf': 'DarkElf', 'Orc': 'Orc', 'Nord': 'Nord', 'High Elf': 'ElfHaughty', 'Wood Elf': 'ElfHaughty'};
   // 0.7.12: voices with vanilla marriage lines (VoicesMarriage* sub-lists in Skyrim.esm)
@@ -210,7 +211,9 @@
     var live = raceData && raceData.slot === raceSlot && Array.isArray(raceData.races) ? raceData.races : [];
     var col = raceSort.col, dir = raceSort.dir;
     var value = function (r) { return col === 'name' ? String(r.name).toLowerCase() : Number(r[col]) || 0; };
+    var part = function (r) { return r.child ? 2 : r.vampire ? 1 : 0; }; // 1.0.1-test7: playable, vampire, child sections
     return live.slice().sort(function (a, b) {
+      if (part(a) !== part(b)) return part(a) - part(b);
       var x = value(a), y = value(b);
       return (x < y ? -1 : x > y ? 1 : 0) * dir || (String(a.name).toLowerCase() < String(b.name).toLowerCase() ? -1 : 1);
     });
@@ -231,12 +234,21 @@
     });
     var body = byId('race-rows'); body.textContent = '';
     if (!rows.length) { var tr0 = document.createElement('tr'), td0 = document.createElement('td'); td0.colSpan = 7; td0.className = 'hint'; td0.textContent = raceData ? 'No race data (Actor Builder could not read the races).' : 'Loading…'; tr0.appendChild(td0); body.appendChild(tr0); }
+    // 1.0.1-test7 (user 2026-12-09, suggested by Aetheriumdovakiin): three sections, each sorted on its own:
+    // the playable races, then the vampire races, then Actor Builder's child races.
+    var section = function (r) { return r.child ? 2 : r.vampire ? 1 : 0; }, shown = -1;
     rows.forEach(function (r) {
+      if (section(r) !== shown) {
+        shown = section(r);
+        var hr = document.createElement('tr'), hd = document.createElement('td');
+        hr.className = 'race-section'; hd.colSpan = 7; hd.textContent = ['PLAYABLE RACES', 'VAMPIRE RACES', 'CHILD RACES'][shown];
+        hr.appendChild(hd); body.appendChild(hr);
+      }
       var tr = document.createElement('tr'); tr.className = r.key === racePicked ? 'selected' : '';
-      tr.onclick = function () { var twice = doublePick('race', r.key); racePicked = r.key; renderRacePage(); if (twice) byId('race-apply').onclick(); };
-      setTip(tr, 'Click to see it above; double-click to change to it.');
+      tr.setAttribute('data-race', r.key); pickRow(tr, 'race', r.key, r.key === racePicked); // AT-MOUSE
+      setTip(tr, 'Click to see it above and get an Apply button at the mouse; double-click to go straight to the question.');
       var cell = function (text, cls) { var td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td; };
-      var name = cell(r.name);
+      var name = cell(raceFullName(r));
       if (r.key === current) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'current'; name.appendChild(t); }
       cell(skillBonusText(r)); cell(String(r.health), 'num'); cell(String(r.magicka), 'num'); cell(String(r.stamina), 'num'); cell(String(r.carry), 'num');
       cell((r.spells || []).filter(function (s) { return s.type !== 'other'; }).map(function (s) { return s.name; }).join(', '));
@@ -244,11 +256,10 @@
     });
     var picked = rows.filter(function (r) { return r.key === racePicked; })[0];
     var detail = byId('race-detail'); detail.textContent = '';
-    var apply = byId('race-apply');
-    if (!picked) { apply.disabled = true; applyText(apply, !!raceGroup, 'Race', 'race'); return; }
+    if (!picked) return;
     // 0.7.59 (user 2026-11-14: "trim the fat"): only what the table does not show: what each power and ability does,
     // whether the NPC has it now (its current race), regeneration, unarmed damage, the record's plugin.
-    var h = document.createElement('h3'); h.textContent = picked.name; detail.appendChild(h);
+    var h = document.createElement('h3'); h.textContent = raceFullName(picked); detail.appendChild(h);
     var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; detail.appendChild(e); return e; };
     var mine = picked.key === current && !raceGroup;
     (picked.spells || []).forEach(function (s) {
@@ -262,15 +273,12 @@
     // 0.7.95 (vampires): what a vampire race adds, and that a normal race takes it away again.
     if (picked.vampire) p('Vampire race: weakness to sunlight and fire, resistance to frost, and Vampiric Drain, which grows stronger with ' + (raceGroup ? 'each NPC’s' : 'the NPC’s') + ' level. The eyes become the vampire eyes the game gives this race; the face and head stay ' + (raceGroup ? 'their' : 'its') + ' own. Picking a normal race again takes all of that away.', 'hint');
     if (!raceGroup && keepFaceOffered(raceSlot, picked.key)) p('Vampire swap: ' + (row.name || 'the NPC') + ' can keep its own face and skin: tick Keep current face when asked.', 'hint');
-    p('Gets this race\u2019s plain starter face (skin, eyes, hair); class stats are recalculated for the new race. Save first; ' + (raceGroup ? 'each NPC' : 'the NPC') + ' must be alive and loaded nearby, outside combat or dialogue.', 'caution');
+    if (picked.child) {
+      // 1.0.1-test7: a child race keeps the voice; marriage goes off and Lover drops to Ally. 1.1.0-test16: with a child's face.
+      p('Child race (Actor Builder\u2019s own): child-sized body. Marriage is turned off and Lover becomes Ally; ' + (raceGroup ? 'they' : 'it') + ' cannot be married while a child. Fights: see Child can fight on the Follower page.', 'hint');
+      p('Gets a plain child\u2019s face with that race\u2019s child hair, and keeps the voice (the Voice table then suggests a child voice). Picking an adult race later gives back the race and the face ' + (raceGroup ? 'each NPC' : 'the NPC') + ' had before. Not possible for your spouse or during a wedding. Save first; ' + (raceGroup ? 'each NPC' : 'the NPC') + ' must be alive and loaded nearby, outside combat or dialogue.', 'caution');
+    } else p('Gets this race\u2019s plain starter face (skin, eyes, hair); class stats are recalculated for the new race. Save first; ' + (raceGroup ? 'each NPC' : 'the NPC') + ' must be alive and loaded nearby, outside combat or dialogue.', 'caution');
     warningsFirst(detail); // 0.7.88
-    if (raceGroup) {
-      groupApplyText(apply, 'Change ' + raceGroup.length + ' to:', picked.name + '…', 'Change the ' + raceGroup.length + ' selected Actors to ' + picked.name + ' (asks first; closes the menu).');
-      apply.disabled = pending || !!runner || !raceGroup.length;
-      return;
-    }
-    applyText(apply, false, picked.name, '', picked.key === current);
-    apply.disabled = pending || picked.key === current || !row.canRace;
   }
   // 0.7.95: the four beast races (Argonian, Khajiit and their vampire races) by menu key.
   function isBeastKey(key) { return /^(Argonian|Khajiit)(Vampire)?$/.test(String(key || '')); }
@@ -304,7 +312,41 @@
   }
   function raceNameOf(key) {
     var r = raceData && Array.isArray(raceData.races) ? raceData.races.filter(function (x) { return x.key === key; })[0] : null;
-    return r ? r.name : raceLabel(key);
+    return r ? raceFullName(r) : raceLabel(key);
+  }
+  // 1.1.0 (child race question): a child race's own name is just "Nord", so questions and buttons said "Nord child"; 1.1.0-test19 (item 134):
+  // "Nord Child" everywhere, and the game sends that name itself (as does an Actor's own race).
+  function childName(name) { return String(name).replace(/ child$/i, '') + ' Child'; }
+  function raceFullName(r) { return r.child ? childName(r.name) : String(r.name); }
+  function sameRace(row, picked) { return !!row.child === !!picked.child && (row.child ? childName(row.race) : String(row.race)).toLowerCase() === raceFullName(picked).toLowerCase(); }
+  function raceLabelFull(key) { var r = pickedRace(key); return r ? raceFullName(r) : raceLabel(key); }
+  // What the change really does, for the question (one Actor or Group Edit). A child race gives a plain child face
+  // (1.1.0-test16; the own face stays stored); a child that picks an adult race gets its former race and look back first, and keeps that look when
+  // the picked race IS the former one. Same facts as ChangeMenuSlotRace / ChangeMenuSlotChildRace in the controller.
+  function raceQuestionText(picked, rows, group) {
+    var one = !group, it = one ? 'It' : 'They', its = one ? 'its' : 'their', who = one ? (rows[0].name || 'This Actor') : 'Each of them';
+    var children = rows.filter(function (r) { return r.child; }).length;
+    var wait = one ? who + ' must be alive and loaded nearby, outside combat or dialogue.' :
+      'They change one after another when the menu has closed. Each must be alive and loaded nearby, outside combat or dialogue; any that is not refuses and says why in the results.';
+    if (picked.child) {
+      return who + ' becomes a child: Actor Builder\u2019s own ' + raceFullName(picked) + ' race, with a child-sized body. ' +
+        (one ? 'It gets a plain child\u2019s face' : 'Each gets a plain child\u2019s face') + ' with that race\u2019s child hair and keeps ' + its + ' voice. ' +
+        (one ? 'Its own face is kept safe and comes back' : 'Their own faces are kept safe and come back') + ' when ' + (one ? 'it is an adult' : 'they are adults') + ' again. ' +
+        it + ' ' + (one ? 'stays' : 'stay') + ' dressed: without children\u2019s clothes ' + (one ? 'it gets' : 'they get') + ' Child\u2019s Clothes. ' +
+        'Marriage is turned off and Lover becomes Ally. Not possible for your spouse or while a wedding is being arranged. ' +
+        'Picking an adult race later gives back ' + its + ' former race and own face first. Save first. ' + wait;
+    }
+    var text = one ? 'Changes this actor\u2019s actual race to ' + picked.name + '. Save first. ' : 'Changes their actual race to ' + picked.name + ' and recalculates their class stats. Save first. ';
+    if (one && children) {
+      text += who + ' is a child now and grows up: it first gets back the race and look it had before. If that race is ' + picked.name + ', it keeps that look; otherwise it then gets the ' + picked.name + ' plain starter face (skin, eyes, hair). ';
+    } else {
+      text += (one ? 'The NPC gets' : 'Each gets') + ' that race\u2019s plain starter face (skin, eyes, hair). ';
+      if (children) text += 'A child among them first gets back the race and look it had before, and keeps that look if it already was ' + picked.name + '. ';
+    }
+    if (picked.vampire) {
+      text += 'A vampire race also gives ' + (one ? 'the NPC' : 'them') + ' the vampire abilities: weakness to sunlight and fire, resistance to frost, and Vampiric Drain, which grows stronger with ' + its + ' level. The eyes become the vampire eyes the game gives that race. Picking a normal race again takes all of that away. ';
+    } else if (rows.some(function (r) { return / vampire$/i.test(String(r.race || '')); })) text += (one ? 'Its' : 'Their') + ' vampire abilities and vampire eyes go away. ';
+    return text + wait;
   }
   function openRacePage(slot, group) {
     if (pending || !snapshot) return;
@@ -324,17 +366,20 @@
     var picked = raceRows().filter(function (r) { return r.key === racePicked; })[0];
     if (!picked || !raceGroup) return;
     var rows = raceGroup.map(function (i) { return snapshot.slots[i]; });
-    var same = rows.filter(function (r) { return String(r.race).toLowerCase() === String(picked.name).toLowerCase(); });
+    // 1.0.1-test12 (item 118, user test11 C3): a Nord child's race is also named "Nord", so the name alone said "already
+    // Nord" for ten Nord children. A child race never counts as its adult race (the slot's live child flag must match too).
+    var same = rows.filter(function (r) { return sameRace(r, picked); });
     var doable = rows.filter(function (r) { return same.indexOf(r) === -1 && r.canRace; });
-    groupConfirm('Change ' + doable.length + ' NPC' + (doable.length === 1 ? '' : 's') + ' to ' + picked.name + '?',
-      'Each NPC gets the ' + picked.name + ' plain starter face and recalculated class stats, one after another after the menu closes. Each must be alive and loaded nearby, outside combat or dialogue; any that is not refuses and says why in the results. Save first.',
+    groupConfirm('Change ' + doable.length + ' NPC' + (doable.length === 1 ? '' : 's') + ' to ' + raceFullName(picked) + '?',
+      raceQuestionText(picked, doable, true),
       '', function () {
         var face = raceFaceFlag(picked.key); // 0.7.102: the question's box, read when confirmed
         closeRacePage();
-        same.forEach(function (r) { addResult(slotName(r.index) + ': already ' + picked.name + '.'); });
-        groupAction('3:' + picked.key + face, 'Change race to ' + picked.name, doable, rows.filter(function (r) { return same.indexOf(r) === -1; }));
+        same.forEach(function (r) { addResult(slotName(r.index) + ': already ' + raceFullName(picked) + '.'); });
+        groupAction('3:' + picked.key + face, 'Change race to ' + raceFullName(picked), doable, rows.filter(function (r) { return same.indexOf(r) === -1; }));
       });
     showFaceBox(picked.key, doable.map(function (r) { return r.index; }));
+    if (mousePop) placeQuestion(mousePop, mousePopBox()); // AT-MOUSE: the tick box made it taller
   }
   window.npcbRaceInfo = function (data) {
     var next;
@@ -471,8 +516,8 @@
     rows.forEach(function (r) {
       if (r.extra && !headed) { headed = true; extraHeading(body, 9, extras.on.classes ? 'Other classes in your load order (Settings → Lists → Show all classes)' : 'Its current class, from another mod'); }
       var tr = document.createElement('tr'); tr.className = r.key === classPicked ? 'selected' : '';
-      tr.onclick = function () { var twice = doublePick('class', r.key); classPicked = r.key; renderClassPage(); if (twice) byId('class-apply').onclick(); };
-      setTip(tr, 'Click to compare it above; double-click to apply it.');
+      pickRow(tr, 'class', r.key, r.key === classPicked);
+      setTip(tr, 'Click to compare it above and get an Apply button at the mouse; double-click to apply it.');
       var cell = function (text, cls) { var td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td; };
       var name = cell(r.label);
       if (r.key === current) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'current'; name.appendChild(t); }
@@ -484,8 +529,7 @@
     });
     var picked = rows.filter(function (r) { return r.key === classPicked; })[0];
     var detail = byId('class-detail'); detail.textContent = '';
-    var apply = byId('class-apply');
-    if (!picked) { apply.disabled = true; applyText(apply, !!classGroup, 'Class', 'class'); return; }
+    if (!picked) return;
     var h = document.createElement('h3'); h.textContent = picked.label + (picked.record && picked.record !== picked.label ? ' (game name: ' + picked.record + ')' : ''); detail.appendChild(h);
     var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; detail.appendChild(e); };
     p(picked.desc);
@@ -519,14 +563,11 @@
       });
       if (gains.length) p('On top of this, ' + (row.name || 'this NPC') + '\'s abilities (race, blessings, other mods) give ' + gains.join(', ') + '. The Overview tab shows the maximum with them.', 'hint ability-note');
     }
-    if (classGroup) {
-      p('The numbers are for ' + (row.name || 'the first selected NPC') + ' (the first selected NPC); each NPC gets them at its own level and race.', 'hint');
-      groupApplyText(apply, 'Apply to ' + classGroup.length + ':', picked.label, 'Give ' + picked.label + ' to the ' + classGroup.length + ' selected Actors. Double-clicking a row does the same.');
-      apply.disabled = pending || !!runner || !classGroup.length;
-      return;
-    }
-    applyText(apply, false, picked.label, '', picked.key === current);
-    apply.disabled = pending || picked.key === current || !row.canClass;
+    if (classGroup) p('The numbers are for ' + (row.name || 'the first selected NPC') + ' (the first selected NPC); each NPC gets them at its own level and race.', 'hint');
+  }
+  function applyClass() {
+    if (classGroup) { applyGroupClass(); return; }
+    byId('class-feedback').textContent = 'Working…'; classAwaiting = send('class', classSlot, classPicked); renderClassPage();
   }
   function applyGroupClass() {
     var key = classPicked, group = classGroup;
@@ -546,7 +587,7 @@
   // Play sample / Stop play a short recorded line of the selected voice (the DLL picks one, with its words). ----
   // 0.7.74: 4-6 = a voice outside Actor Builder's checked list, from the game's own follower voice lists (vanilla, MFDE, none).
   // 0.7.78 (user 2026-11-22): one wording for "no follower lines" (was "None confirmed" for Actor Builder's voices, "None found" for others).
-  var VOICE_FOLLOWER = {'-1': 'As Actor Builder made it', 0: 'Vanilla follower lines', 1: 'Needs Missing Follower Dialogue Edit or a similar mod', 2: 'No follower lines found', 3: 'Not checked',
+  var VOICE_FOLLOWER = {'-1': 'As Actor Builder made it', 0: 'Vanilla follower lines', 1: 'Needs Missing Follower Dialogue Edit or a similar mod', 2: 'No follower lines found', 3: 'Actor Builder\u2019s follower lines, with recorded child answers',
     4: 'Vanilla follower lines', 5: 'Needs Missing Follower Dialogue Edit or a similar mod', 6: 'No follower lines found'};
   // 0.7.75 (full LoreRim batch 3: playing such a line crashed the game): voices whose lines all sit in a compressed archive.
   var NO_SAMPLE = 'Sample unavailable: this mod packs its voice files in a compressed archive the game can’t preview from. NPCs with this voice still speak normally.';
@@ -560,7 +601,7 @@
   // 0.7.87 (user 2026-11-24): right after a voice change the first talk sometimes showed no options (cause unproven).
   var OWN_LINES_GAP = 'If the next conversation shows no options, end it and talk again in a few seconds.';
   function ownGreeting(r) { return !!(r && r.ownLines && r.greetings === 0); }
-  function ownFollower(r) { return !!(r && r.ownLines && r.recruits === 0); }
+  function ownFollower(r) { return !!(r && r.ownLines && r.recruits === 0 && r.group !== 3); }
   function talkWarning(r) {
     if (!r || r.lines < 0) return '';
     if (ownGreeting(r)) return '';
@@ -570,6 +611,7 @@
     return r.everyday === 0 ? NOT_TALKABLE : '';
   }
   var voiceSlot = -1, voiceData = null, voicePicked = '', voiceSort = {col: 'name', dir: 1}, voiceAwaiting = false, voiceQuery = '', voiceSample = null, voiceRetry = 0;
+  var voicePlaying = ''; // 1.1.0-test19: the voice whose sample is sounding ('' = none)
   var voiceGroup = null; // 0.7.74 Group Edit: {slots: [...], female: bool} while the window chooses for several NPCs
   function voiceRowLabel(v) {
     if (v.key === 'Original') return 'Original voice (as Actor Builder made it)';
@@ -580,7 +622,7 @@
     var live = voiceData && voiceData.slot === voiceSlot && Array.isArray(voiceData.voices) ? voiceData.voices : [];
     var rows = live.map(function (v) {
       return {key: v.key, label: voiceRowLabel(v), record: String(v.record || ''), group: Number(v.group), plugin: String(v.plugin || ''), users: String(v.users || ''),
-        lines: Number(v.lines), everyday: v.everyday === undefined ? -1 : Number(v.everyday), greetings: v.greetings === undefined ? -1 : Number(v.greetings), recruits: v.recruits === undefined ? -1 : Number(v.recruits), ownLines: v.ownLines === true, compressed: v.compressed === true, extra: Number(v.group) >= 3, original: v.key === 'Original'};
+        lines: Number(v.lines), everyday: v.everyday === undefined ? -1 : Number(v.everyday), greetings: v.greetings === undefined ? -1 : Number(v.greetings), recruits: v.recruits === undefined ? -1 : Number(v.recruits), ownLines: v.ownLines === true, compressed: v.compressed === true, extra: Number(v.group) >= 4, child: Number(v.group) === 3, original: v.key === 'Original'};
     });
     var q = voiceQuery.trim().toLowerCase();
     if (q) rows = rows.filter(function (r) { return r.key === voicePicked || (r.label + ' ' + r.record + ' ' + r.users + ' ' + r.plugin).toLowerCase().indexOf(q) !== -1; });
@@ -589,9 +631,9 @@
       return col === 'users' ? r.users.toLowerCase() : col === 'follower' ? r.group : col === 'lines' ? r.lines : col === 'record' ? r.record.toLowerCase() :
         col === 'plugin' ? r.plugin.toLowerCase() : r.label.toLowerCase();
     };
+    var part = function (r) { return r.original ? 0 : r.child ? 3 : r.extra ? 2 : 1; }; // 1.1.0-test19: the child voices last
     return rows.sort(function (a, b) {
-      if (a.original !== b.original) return a.original ? -1 : 1;
-      if (a.extra !== b.extra) return a.extra ? 1 : -1;
+      if (part(a) !== part(b)) return part(a) - part(b);
       var x = value(a), y = value(b);
       return (x < y ? -1 : x > y ? 1 : 0) * dir || (a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1);
     });
@@ -611,12 +653,15 @@
     Array.prototype.forEach.call(byId('voice-table').querySelectorAll('th button'), function (b) { b.className = b.getAttribute('data-sort') === voiceSort.col ? 'sorted' : ''; });
     var body = byId('voice-rows'); body.textContent = '';
     if (!rows.length) { var tr0 = document.createElement('tr'), td0 = document.createElement('td'); td0.colSpan = 6; td0.className = 'hint'; td0.textContent = voiceData ? 'No voice matches.' : 'Reading the voices\u2026'; tr0.appendChild(td0); body.appendChild(tr0); }
-    var headed = false;
+    var headed = false, childHeaded = false;
     rows.forEach(function (r) {
       if (r.extra && !headed) { headed = true; extraHeading(body, 6, extras.on.voices ? 'Other voices in your load order (Settings \u2192 Lists \u2192 Show all voices)' : 'Its current voice, from another mod'); }
-      var tr = document.createElement('tr'); tr.className = r.key === voicePicked ? 'selected' : '';
-      tr.onclick = function () { var twice = doublePick('voice', r.key); voicePicked = r.key; renderVoicePage(); if (twice) byId('voice-apply').onclick(); };
-      setTip(tr, 'Click to see it above; double-click to apply it.');
+      if (r.child && !childHeaded) { childHeaded = true; extraHeading(body, 6, 'Child voices'); }
+      var why = r.child ? childVoiceWhyAll() : '';
+      var tr = document.createElement('tr'); tr.className = (r.key === voicePicked ? 'selected' : '') + (why ? ' unused' : '');
+      pickRow(tr, 'voice', r.key, r.key === voicePicked);
+      if (why) tr.setAttribute('aria-disabled', 'true');
+      setTip(tr, why || 'Click to see it above and get Apply and Play sample at the mouse; double-click to apply it.');
       var cell = function (text, cls) { var td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td; };
       var name = cell(r.label);
       if (r.key === current) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'current'; name.appendChild(t); }
@@ -629,17 +674,20 @@
       body.appendChild(tr);
     });
     var picked = rows.filter(function (r) { return r.key === voicePicked; })[0];
-    var apply = byId('voice-apply'), detail = byId('voice-detail'); detail.textContent = '';
-    byId('voice-play').disabled = !picked || (picked.lines === 0) || picked.compressed;
-    setTip(byId('voice-play'), picked && picked.compressed ? NO_SAMPLE : '');
+    var detail = byId('voice-detail'); detail.textContent = '';
     var sample = byId('voice-sample');
     sample.hidden = !voiceSample;
     if (voiceSample) sample.textContent = voiceSample;
-    if (!picked) { apply.disabled = true; applyText(apply, !!voiceGroup, 'Voice', 'voice'); return; }
+    if (!picked) return;
     var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; detail.appendChild(e); return e; };
     var h = document.createElement('h3'); h.textContent = picked.label; detail.appendChild(h);
     if (!voiceGroup) p('Current voice: ' + voiceLabel(row.voice) + '.' + (suggestion && suggestion !== current ? '\nSuggested for ' + row.race + ': ' + voiceLabel(suggestion) + '.' : ''), 'hint voice-lines');
     if (picked.users) p('Used by ' + picked.users + '.');
+    if (picked.child) { // 1.1.0-test19 (item 130)
+      if (childVoiceWhyAll()) p(childVoiceWhyAll(), 'caution');
+      p('With a child voice there is no marriage and no Lover: Marriageable goes off and Ally is the highest relationship.', 'hint');
+      p('Answers to Follow me, Wait here, Trade and Part ways are recorded lines of the game\u2019s children, put there by Actor Builder.', 'hint');
+    }
     p(picked.lines < 0 ? 'Counting its recorded lines\u2026' : picked.lines ? picked.lines + ' recorded lines in your load order.' : 'No recorded lines found in your load order: this NPC would be silent in recorded dialogue.', 'hint');
     if (picked.compressed) p(NO_SAMPLE, 'danger');
     if (talkWarning(picked)) p(talkWarning(picked), 'caution');
@@ -651,27 +699,49 @@
     if (ownGreeting(picked) || ownFollower(picked)) p(OWN_LINES_GAP, 'caution'); // 0.7.87 (2026-11-24 test)
     if (picked.extra) p(EXTRA_VOICE_NOTE, 'caution');
     warningsFirst(detail); // 0.7.88
-    if (voiceGroup) {
-      groupApplyText(apply, 'Apply to ' + n + ':', picked.label, 'Give ' + picked.label + ' to the ' + n + ' selected ' + (row.female ? 'women' : 'men') + '. Double-clicking a row does the same.');
-      apply.disabled = pending || !!runner || !n;
-      return;
-    }
-    applyText(apply, false, picked.label, '', picked.key === current);
-    apply.disabled = pending || picked.key === current || !row.canVoice;
   }
   function openVoicePage(slot, group) {
     if (pending || !snapshot) return;
     voiceGroup = group || null;
-    voiceSlot = slot; voiceData = null; voicePicked = ''; voiceSort = {col: 'name', dir: 1}; voiceQuery = ''; voiceSample = null; voiceRetry = 0;
+    voiceSlot = slot; voiceData = null; voicePicked = ''; voiceSort = {col: 'name', dir: 1}; voiceQuery = ''; voiceSample = null; voicePlaying = ''; voiceRetry = 0;
     byId('voice-search').value = '';
     byId('voice-feedback').textContent = '';
     showScreen('voice'); renderVoicePage();
     send('voiceinfo', slot);
   }
   function closeVoicePage() {
-    send('voicestop', -1);
+    send('voicestop', -1); voicePlaying = '';
     var group = voiceGroup; voiceSlot = -1; voiceGroup = null;
     if (group) { if (groupMode) { showScreen('groupedit'); renderDetails(); renderGroupEdit(); } } else { showScreen('npc'); renderDetails(); }
+  }
+  function applyVoice() {
+    if (voiceGroup) { applyGroupVoice(); return; }
+    byId('voice-feedback').textContent = 'Working…'; voiceAwaiting = send('voice', voiceSlot, voicePicked); renderVoicePage();
+  }
+  // The line is said by the game itself; the menu stays open. Another sample, or leaving the page, stops it.
+  function playVoice() { if (send('voiceplay', voiceSlot, voicePicked)) { voiceSample = 'Loading a line…'; voicePlaying = voicePicked; } renderVoicePage(); }
+  // 1.1.0-test19: while a sample plays, Play sample in the small box is Stop (no buttons on the left since test18).
+  function stopVoice() { if (!send('voicestop', -1)) return; sampleEnded(); }
+  function sampleEnded() { voicePlaying = ''; if (voiceSample) voiceSample = voiceSample.replace(/^Playing: /, 'Played: ').replace(/^(Playing a sample line|Loading a line).*$/, ''); renderVoicePage(); }
+  function sampleButton() { if (voicePlaying === voicePicked) stopVoice(); else playVoice(); }
+  // The game is asked now and then whether the line is still sounding, so Stop goes away by itself at the end.
+  var sampleTimer = 0;
+  function watchSample() {
+    clearTimeout(sampleTimer);
+    sampleTimer = setTimeout(function () { if (voicePlaying && screen === 'voice') { send('voicestate', -1); watchSample(); } }, 700);
+  }
+  window.npcbVoiceState = function (data) { if (voicePlaying && String(data) === '0') sampleEnded(); };
+  // Why this Actor cannot have a child voice ('' = it can); the same rules as ChildVoices.h, which has the last word (a
+  // wedding being arranged is only known there). For Group edit: the reason only when none of them can.
+  function isChildVoice(key) { return key === 'MaleChild' || key === 'FemaleChild'; }
+  function childVoiceWhy(row) {
+    var s = savedSocial(row);
+    if (snapshot.adultScenes && !row.child) return 'Child voices are not available for adults while OStim or SexLab is installed.';
+    return s && s.married ? 'Your spouse cannot get a child voice.' : '';
+  }
+  function childVoiceWhyAll() {
+    var whys = (voiceGroup ? voiceGroup.slots : [voiceSlot]).map(function (i) { return childVoiceWhy(snapshot.slots[i]); });
+    return whys.every(function (w) { return !!w; }) ? whys[0] : '';
   }
   // 0.7.74 Group Edit: the picked voice for every selected NPC of that sex (one after another, like before).
   function applyGroupVoice() {
@@ -681,6 +751,7 @@
     var items = []; // 0.7.131 (Q-R3-2): stays open
     group.slots.forEach(function (i) {
       if (snapshot.slots[i].voice === key) addResult(slotName(i) + ': already has that voice.');
+      else if (isChildVoice(key) && childVoiceWhy(snapshot.slots[i])) addResult(slotName(i) + ': ' + childVoiceWhy(snapshot.slots[i]) + ' No voice changed.', 'fail');
       else items.push({verb: 'voice', slot: i, text: key});
     });
     runBatch('Change voice to ' + label, items, function () { renderVoicePage(); });
@@ -703,6 +774,8 @@
     var next;
     try { next = JSON.parse(data); } catch (_) { return; }
     if (!next || typeof next !== 'object') return;
+    if (!voicePlaying) { if (next.ok) return; } // stopped before it started
+    if (!next.ok) voicePlaying = ''; else watchSample();
     voiceSample = next.ok ? (next.text ? 'Playing: \u201c' + next.text + '\u201d' : 'Playing a sample line.') : String(next.message || 'No sample.');
     renderVoicePage();
   };
@@ -823,8 +896,8 @@
     rows.forEach(function (r) {
       if (r.extra && !headed) { headed = true; extraHeading(body, 11, extras.on.styles ? 'Other combat styles in your load order (Settings → Lists → Show all combat styles)' : 'Its current combat style, from another mod'); }
       var tr = document.createElement('tr'); tr.className = r.key === stylePicked ? 'selected' : '';
-      tr.onclick = function () { var twice = doublePick('style', r.key); stylePicked = r.key; renderStylePage(); if (twice) byId('style-apply').onclick(); };
-      setTip(tr, 'Click to see it above; double-click to apply it.');
+      pickRow(tr, 'style', r.key, r.key === stylePicked);
+      setTip(tr, 'Click to see it above and get an Apply button at the mouse; double-click to apply it.');
       var cell = function (text) { var td = document.createElement('td'); td.textContent = text; tr.appendChild(td); return td; };
       var name = cell(r.label);
       if (r.key === current) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'current'; name.appendChild(t); }
@@ -834,16 +907,13 @@
     var picked = rows.filter(function (r) { return r.key === stylePicked; })[0];
     var now = styleGroup ? null : rows.filter(function (r) { return r.key === current; })[0];
     var detail = byId('style-detail'); detail.textContent = '';
-    var apply = byId('style-apply');
-    if (!picked) { apply.disabled = true; applyText(apply, !!styleGroup, 'Style', 'combat style'); return; }
+    if (!picked) return;
     var h = document.createElement('h3'); h.textContent = picked.label; detail.appendChild(h);
     var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; detail.appendChild(e); return e; };
     p(picked.desc);
-    if (!styleGroup) { stylePages(detail, picked, now, p); return finishStyleApply(apply, picked, current, row); }
+    if (!styleGroup) { stylePages(detail, picked, now, p); return; }
     if (groupMode) { // 0.7.131 (parity): the same paged data as an Actor's page
       stylePages(detail, picked, null, p);
-      groupApplyText(apply, 'Apply to ' + styleGroup.length + ':', picked.label, 'Give ' + picked.label + ' to the ' + styleGroup.length + ' selected Actors. Double-clicking a row does the same.');
-      apply.disabled = pending || !!runner || !styleGroup.length;
       return;
     }
     p((picked.pair ? 'Suggested class: ' + picked.pair + ' (change it with Change class…; picking a style never changes the class). ' : 'Picking a style never changes the class. ') + 'Applies from the next fight.', 'hint');
@@ -871,16 +941,6 @@
     p('Dual wielding (needs two one-handed weapons): ' + yes(4), 'flag-line');
     if (ck) p('DATA flags ' + picked.raw.flags + ' (1 dueling, 2 flanking, 4 dual wielding).', 'hint');
     if (ck) p('Record: ' + (picked.raw.record || '?') + ' from ' + (picked.raw.plugin || '?') + '. Meters: 5 dots = 1.0 for 0–1 settings, 10 for attack preferences, 5 for melee multipliers.', 'hint');
-    if (styleGroup) {
-      groupApplyText(apply, 'Apply to ' + styleGroup.length + ':', picked.label, 'Give ' + picked.label + ' to the ' + styleGroup.length + ' selected Actors. Double-clicking a row does the same.');
-      apply.disabled = pending || !!runner || !styleGroup.length;
-      return;
-    }
-    finishStyleApply(apply, picked, current, row);
-  }
-  function finishStyleApply(apply, picked, current, row) {
-    applyText(apply, false, picked.label, '', picked.key === current);
-    apply.disabled = pending || picked.key === current || !row.canCombatStyle;
   }
   // 0.7.129 (item 83, pic 5 "SCAB notes 2"): on an Actor's page the style's data is paged like the class preview, with
   // the same ‹ › arrows: General / Weapons / Melee Atk / Bashes / Range. Range shows the close-range settings the style
@@ -931,6 +991,10 @@
     if (ck) p('DATA flags ' + picked.raw.flags + ' (1 dueling, 2 flanking, 4 dual wielding).', 'hint');
     if (ck) p('Record: ' + (picked.raw.record || '?') + ' from ' + (picked.raw.plugin || '?') + '. Meters: 5 dots = 1.0 for 0–1 settings, 10 for attack preferences, 5 for melee multipliers.', 'hint');
   }
+  function applyStyle() {
+    if (styleGroup) { applyGroupStyle(); return; }
+    byId('style-feedback').textContent = 'Working…'; styleAwaiting = send('combatstyle', styleSlot, stylePicked); renderStylePage();
+  }
   function applyGroupStyle() {
     var key = stylePicked, group = styleGroup;
     if (!key || !group) return;
@@ -964,7 +1028,7 @@
   // ---- 0.7.33 group edit, part 1 (user 2026-11-08): pick NPCs (click, Shift-click range, Ctrl-click), then change
   // them together. The menu runs the existing one-NPC command for each selected NPC in turn and lists every answer.
   var groupSel = [], groupAnchor = -1, groupTab = 'stats', groupResults = [], runner = null, groupAwaitingClose = false;
-  var groupSpellPick = '', groupSpellQuery = '', groupAggressionArmed = false;
+  var groupSpellPick = '', groupSpellQuery = '';
   var groupSpellTicks = {}; // 0.7.90: Group Edit's spell tick boxes (spell id -> true)
   function groupTickedSpells(rows) { return Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && !hiddenSpells[spellKey(e)] && !(rows.length && rows.every(function (r) { return knowsSpell(r, id); })); }); }
   for (var gi = 0; gi < 20; gi++) groupSel.push(false);
@@ -1067,24 +1131,6 @@
   // 0.7.129 (item 83, user 0826): every search box shows the word Search as greyed text inside it (placeholder text),
   // gone once something is typed.
   function searchBox(input) { input.placeholder = 'Search'; input.setAttribute('aria-label', 'Search'); return input; }
-  // 0.7.129 (item 83, Q-R2-1, pic 8): on an Actor's page a picker's Apply button reads "Apply:" over the picked name
-  // (cut with "…" when long; the tip has it whole). Group edit keeps one line. nothing: what to pick, when none is.
-  function applyText(btn, group, name, nothing, already) {
-    if (!embedded(screen)) { btn.textContent = nothing ? 'Apply' : (already ? 'Already ' : btn.id === 'race-apply' ? 'Change to ' : 'Apply ') + name + (btn.id === 'race-apply' && !already ? '…' : ''); return; }
-    btn.textContent = '';
-    var verb = document.createElement('span'), what = document.createElement('span');
-    verb.className = 'apply-verb'; what.className = 'apply-name';
-    verb.textContent = already ? 'Current:' : 'Apply:';
-    what.textContent = nothing ? '(pick a ' + nothing + ')' : name;
-    btn.appendChild(verb); btn.appendChild(what);
-    setTip(btn, nothing ? 'Pick a ' + nothing + ' in the table first.' : already ? name + ' is the current one.' : 'Give ' + name + (btn.id === 'race-apply' ? ' (asks first; closes the menu).' : '.') + ' Double-clicking a row does the same.');
-  }
-  // 0.7.131 (Group edit parity): the group's Apply button, two lines like an Actor's ("Apply to 3:" over the name).
-  function groupApplyText(btn, verb, name, tip) {
-    btn.textContent = '';
-    var v = document.createElement('span'), w = document.createElement('span'); v.className = 'apply-verb'; w.className = 'apply-name';
-    v.textContent = verb; w.textContent = name; btn.appendChild(v); btn.appendChild(w); setTip(btn, tip);
-  }
   function labelled(text, el) { var l = document.createElement('label'); l.textContent = text + ' '; l.appendChild(el); return l; }
   // 0.7.88: in a details box, warnings (yellow caution, red danger) go right under the box's heading, in their order.
   function warningsFirst(box) {
@@ -1120,6 +1166,17 @@
     groupAwaitingClose = true;
     send('groupaction', -1, 'F:' + command[0] + ':' + ids.join(','));
   }
+  // 1.1.0-test17 (user 2026-12-12): Deploy and Recall ask for a group too, like for one Actor: nothing puts them back.
+  function groupMove(code, doable, rows) {
+    var n = doable.length, actors = n + ' Actor' + (n === 1 ? '' : 's'), names = doable.map(function (r) { return slotName(r.index); }).join(', ');
+    var out = doable.filter(function (r) { return String(r.state).toLowerCase() !== 'backstage'; }).length, left = rows.length - n;
+    var text = code === 0 ? 'Brings ' + names + ' to where you stand' + (n === 1 ? '.' : ', one after another.') +
+      (out ? ' ' + (n === 1 ? 'It is' : out === n ? 'They are all' : out + ' of them ' + (out === 1 ? 'is' : 'are')) + ' already out in the world and ' + (out === 1 ? 'does' : 'do') + ' not go back there by ' + (out === 1 ? 'itself.' : 'themselves.') : '') :
+      'Sends ' + names + ' back to ' + (n === 1 ? 'its place' : 'their places') + ' in the backstage room' + (n === 1 ? '.' : ', one after another.');
+    if (left) text += ' The other ' + (left === 1 ? 'one stays where it is' : left + ' stay where they are') + ' (not possible right now).';
+    groupConfirm(code === 0 ? 'Bring ' + actors + ' to you?' : 'Recall ' + actors + ' backstage?', text, '',
+      function () { groupAction(code, code === 0 ? 'Deploy / move to player' : 'Recall backstage', doable, rows); });
+  }
   function groupRevive(dead, rows) {
     groupConfirm('Revive ' + dead.length + ' dead NPC' + (dead.length === 1 ? '' : 's') + '?',
       'Brings each one back to life where it fell (Skyrim’s Resurrect), then puts its Actor Builder survival and personality settings, class stats and look back.',
@@ -1132,19 +1189,20 @@
   function groupReset(list, rows) {
     var n = list.length;
     groupConfirm('Reset ' + n + ' NPC' + (n === 1 ? '' : 's') + ' to default?',
-      'Each one goes back to its starting race, original face, name and voice, loses every taught spell, follower and marriage eligibility, Actor Builder personality and survival settings, and returns to its backstage station. Your spouse and your followers are never reset. Dead NPCs are revived first (Skyrim’s Resurrect empties their inventory). NPCs that are not nearby are brought to you first. SkyrimNet memories are not touched.' + groupNpaNote(list),
+      'They also stop being followers or marriage candidates (relationship back to Acquaintance) and go back to their backstage stations. Your spouse and your followers are never reset. A dead Actor is revived first, which deletes everything in its inventory. One that is not nearby is brought to you first. SkyrimNet memories are not touched.',
       'Reset cannot be undone: race, face, name, voice, combat style, class, taught spells, follower settings, personality and survival all go back to Actor Builder’s defaults for ' + n + ' NPC' + (n === 1 ? '' : 's') + '. Save first.',
       function () {
         groupConfirm('ARE YOU SURE?', 'Last check: this resets ' + list.map(function (r) { return slotName(r.index); }).join(', ') + '.',
           'This resets ALL ' + n + ' selected NPC' + (n === 1 ? '' : 's') + ' at once. There is no undo.', function () { groupAction(4, 'Reset to default', list, rows); }, 'Yes, reset all ' + n);
-      }, 'Continue…');
+      }, 'Continue…', undefined, groupNpaNote(list));
   }
   function groupUnlearnAll(slots) {
     var removable = [];
     slots.forEach(function (i) { knownSpells(snapshot.slots[i]).forEach(function (k) { if (k[2]) removable.push({verb: 'removespell', slot: i, text: k[0]}); }); });
     var n = removable.length;
     // 0.7.125 (A17): the normal two-step question.
-    groupConfirm('Remove ' + n + ' taught spell' + (n === 1 ? '' : 's') + '?', 'Removes every spell taught in game from ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.', '', function () {
+    groupConfirm('Remove ' + n + ' taught spell' + (n === 1 ? '' : 's') + '?', 'Removes every spell taught in game from ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.',
+      noTomeNote(removable.map(function (x) { return x.text; })), function () {
       groupConfirm('ARE YOU SURE?', 'Last check: ' + n + ' spell' + (n === 1 ? '' : 's') + ' go from ' + slots.map(function (i) { return slotName(i); }).join(', ') + '.', 'There is no undo.',
         function () { runBatch('Remove all taught spells', removable); }, 'Yes, remove ' + n, '');
     }, 'Continue…', '');
@@ -1169,10 +1227,10 @@
     var canDo = function (flag) { return rows.filter(function (r) { return r[flag]; }); };
     if (tab === 'stats') {
       group('LOCATION');
-      add('Deploy / move to player (' + canDo('canDeploy').length + ')', !canDo('canDeploy').length, function () { groupAction(0, 'Deploy / move to player', canDo('canDeploy'), rows); },
-        'Bring every selected Actor to where you stand (closes the menu; they come one after another).', 'None of the selected Actors can be deployed right now.', 'group-deploy');
-      add('Recall backstage (' + canDo('canRecall').length + ')', !canDo('canRecall').length, function () { groupAction(1, 'Recall backstage', canDo('canRecall'), rows); },
-        'Send each selected Actor back to its own backstage plinth (closes the menu; one already backstage is seated again).', 'None of the selected Actors can be recalled right now.', 'group-recall');
+      add('Deploy / move to player (' + canDo('canDeploy').length + ')', !canDo('canDeploy').length, function () { groupMove(0, canDo('canDeploy'), rows); },
+        'Bring every selected Actor to where you stand (asks first; closes the menu; they come one after another).', 'None of the selected Actors can be deployed right now.', 'group-deploy');
+      add('Recall backstage (' + canDo('canRecall').length + ')', !canDo('canRecall').length, function () { groupMove(1, canDo('canRecall'), rows); },
+        'Send each selected Actor back to its own backstage plinth (asks first; closes the menu; one already backstage is seated again).', 'None of the selected Actors can be recalled right now.', 'group-recall');
       group('START OVER');
       var dead = rows.filter(function (r) { return r.behaviour && r.behaviour.dead; });
       var rv = add('Revive ' + dead.length + ' dead…', !dead.length, function () { groupRevive(dead, rows); },
@@ -1253,20 +1311,21 @@
   function npaNoteFor(row) { return !!(snapshot && snapshot.npaInstalled && row && row.resetNpaNote); }
   function groupNpaNote(list) {
     var names = list.filter(function (r) { return npaNoteFor(snapshot.slots[r.index]); }).map(function (r) { return slotName(r.index); });
-    return names.length ? ' If you gave ' + names.join(', ') + ' a look with NPC Preset Applier, use its \u2018Revert to vanilla\u2019 on ' + (names.length === 1 ? 'that NPC' : 'each of them') + ' too, to remove everything.' : '';
+    return names.length ? 'If you gave ' + names.join(', ') + ' a look with NPC Preset Applier, use its \u2018Revert to vanilla\u2019 on ' + (names.length === 1 ? 'that NPC' : 'each of them') + ' too, to remove everything.' : '';
   }
-  function groupConfirm(title, description, danger, onConfirm, label, caution) {
+  function groupConfirm(title, description, danger, onConfirm, label, caution, npa) {
     cancel();
     proposal = {group: true, run: onConfirm};
     byId('confirm-title').textContent = title;
     byId('confirm-description').textContent = description;
-    byId('confirm-npa').textContent = ''; byId('confirm-npa').hidden = true;
+    byId('confirm-npa').textContent = npa || ''; byId('confirm-npa').hidden = !npa;
     byId('confirm-warning').textContent = danger; byId('confirm-warning').hidden = !danger;
     var note = caution === undefined ? CAUTION_CLOSES : caution;
     byId('confirm-caution').textContent = note; byId('confirm-caution').hidden = !note;
     ['name-label', 'keep-label', 'noface-label', 'noface-note'].forEach(function (id) { byId(id).hidden = true; });
     byId('apply').textContent = label || 'Confirm & close menu'; byId('apply').hidden = false; byId('cancel').textContent = 'Cancel';
     byId('validation').textContent = ''; byId('confirmation').hidden = false; byId('cancel').focus(); // 0.7.125 (A17)
+    questionAtMouse();
   }
   // Skipped NPCs get their reason now; the rest go to the DLL as one request and run after the menu closes.
   function groupAction(code, title, doable, rows) {
@@ -1311,17 +1370,28 @@
       v.textContent = groupBehaviourSummary(slots, key);
       tr.appendChild(a); tr.appendChild(v);
       if (!busy && slots.length) { tr.tabIndex = 0; setTip(tr, 'Change ' + a.textContent.toLowerCase() + ' for the selected Actors'); tr.onclick = function () { openBehaviourEdit(key, selectedSlots()); };
-        tr.onkeydown = function (event) { if (event && (event.key === 'Enter' || event.key === ' ')) { if (event.preventDefault) event.preventDefault(); tr.onclick(); } }; }
+        tr.onkeydown = pressRow; }
       table.appendChild(tr);
     });
     target.appendChild(table);
     var p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Click a row or a button on the left to change it for every selected Actor; the change applies at once. Survival is on the Combat tab.';
     target.appendChild(p);
   }
+  // 1.1.0-test18: the one button left under the left column (Actor and Group edit): it teaches the ticked spells. Ticks are
+  // spread over the list, so there is no spot at the mouse for them. Greyed, not hidden, while nothing is ticked: the list
+  // keeps its place. A single spell is taught from the box at the mouse.
+  function ticksButton(slot, id, verb, count, busy, run, who) {
+    slot.textContent = '';
+    var b = button('', busy || !count, run), v = document.createElement('span'), w = document.createElement('span'), n = count + ' spell' + (count === 1 ? '' : 's');
+    b.id = id; v.className = 'apply-verb'; w.className = 'apply-name';
+    v.textContent = verb; w.textContent = count ? n : '(tick spells)'; b.appendChild(v); b.appendChild(w);
+    setTip(b, count ? 'Teach the ' + n + ' ticked' + who + ', one after another.' : 'Tick spells in the list to teach several at once. For one spell, click its name.');
+    slot.appendChild(b);
+  }
   // Teach spells for the group, laid out as an Actor's Teach spells: info pane top right (Hide spell / Hidden spells along
-  // its bottom), filters and the list in the wide area, the Teach button in the Apply frame.
+  // its bottom), filters and the list in the wide area, the Teach button for ticked spells in the left frame.
   var groupTickAnchor = '';
-  function groupTeach(ids, slots) {
+  function groupTeach(ids, slots, ticked) { // ticked: the ids are the ticked spells, whose ticks go once they were taught
     if (!ids.length || !slots.length || runner || pending) return;
     var plural = function (n) { return n === 1 ? '' : 's'; };
     // 0.7.94 (user 2026-11-25): an NPC that already knows a spell is asked too, so the game's own answer
@@ -1329,7 +1399,7 @@
     var items = [], toTeach = 0;
     ids.forEach(function (id) { slots.forEach(function (i) { if (!knowsSpell(snapshot.slots[i], id)) toTeach++; items.push({verb: 'teachspell', slot: i, text: id}); }); });
     var title = ids.length === 1 ? 'Teach ' + (spellEntry(ids[0]) || {name: ids[0]}).name : 'Teach ' + ids.length + ' spells';
-    runBatch(title, items, function () { groupSpellTicks = {}; },
+    runBatch(title, items, function () { if (ticked) groupSpellTicks = {}; },
       {heading: title + ' (' + slots.length + ' NPC' + plural(slots.length) + ', ' + toTeach + ' to teach)'});
     renderGroupEdit();
   }
@@ -1338,7 +1408,7 @@
     var wide = byId('gpanel-wide'), top = byId('gpanel-top');
     var box = document.createElement('div'); box.className = 'spell-filter-box'; wide.appendChild(box);
     var teachHint = document.createElement('p'); teachHint.className = 'hint'; teachHint.id = 'gspell-teach-hint';
-    teachHint.textContent = 'Double-click a spell to teach it to every selected Actor; tick several to teach them all at once. Any Actor can learn any spell; it casts it in combat once its school skill is high enough. ';
+    teachHint.textContent = 'Click a spell for its Teach button, or double-click it to teach it to every selected Actor; tick several to teach them all at once. Any Actor can learn any spell; it casts it in combat once its school skill is high enough. ';
     var browser = document.createElement('div'); browser.className = 'spell-browser';
     var list = document.createElement('ul'); list.className = 'spell-list'; list.id = 'gspell-list'; browser.appendChild(list);
     var untick = button('Untick all', true, function () { groupSpellTicks = {}; renderGroupEdit(); });
@@ -1350,7 +1420,7 @@
       var partKey = [slots.join(','), groupSpellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length].join('|');
       drawInParts(list, 'gspell-list', partKey, matches, function (s) { // 0.7.125 (A19)
         var all = rows.length && rows.every(function (r) { return knowsSpell(r, s.id); });
-        var li = spellItem(s.name, (all ? 'Known · ' : '') + s.level + ' ' + s.school + ' · ' + s.cost + (s.conc ? ' magicka per second' : ' magicka'), function () { groupSpellPick = s.id; renderGroupEdit(); }, s.id === groupSpellPick, s.plugin);
+        var li = spellItem(s.name, (all ? 'Known · ' : '') + s.level + ' ' + s.school + ' · ' + s.cost + (s.conc ? ' magicka per second' : ' magicka'), null, s.id === groupSpellPick, s.plugin);
         if (all) { li.className = (li.className ? li.className + ' ' : '') + 'known'; setTip(li, 'Every selected Actor knows it'); }
         var tick = document.createElement('input');
         tick.type = 'checkbox'; tick.className = 'spell-tick'; tick.checked = !all && !!groupSpellTicks[s.id];
@@ -1371,9 +1441,8 @@
         };
         tick.onchange = null;
         li.insertBefore(tick, li.firstChild);
-        var pick = li.querySelector('button.pick');
-        pick.ondblclick = function () { if (!all) groupTeach([s.id], selectedSlots()); };
-        setTip(pick, all ? 'Every selected Actor knows it: click to read what it does.' : 'Click to see what it does; double-click to teach it to every selected Actor.');
+        pickRow(li, 'gspell', s.id, s.id === groupSpellPick);
+        setTip(li.querySelector('button.pick'), all ? 'Every selected Actor knows it: click to read what it does.' : 'Click to see what it does and get a Teach button at the mouse; double-click to teach it to every selected Actor.');
         return li;
       });
       if (!matches.length) { var li = document.createElement('li'); li.className = 'hint'; li.textContent = spellCatalog.length ? 'No spell matches (check the search, filters and Hide plugins…).' : 'No spell tomes found.'; list.appendChild(li); }
@@ -1416,19 +1485,8 @@
     var hiddenN = hiddenSpellCount();
     var hiddenBtn = button('Hidden spells…' + (hiddenN ? ' (' + hiddenN + ')' : ''), busy, function () { openHiddenSpells('group'); });
     hiddenBtn.id = 'gspell-hidden-list'; hiddenBtn.className = 'quiet'; setTip(hiddenBtn, 'The spells you hid; unhide them here.'); tools.appendChild(hiddenBtn);
-    // the Teach button (Apply frame)
-    var slot = byId('apply-gspells'); slot.textContent = '';
-    var ids = ticked.length ? ticked : pick ? [pick.id] : [];
-    var allKnow = pick && !ticked.length && rows.length && rows.every(function (r) { return knowsSpell(r, pick.id); });
-    var teach = button('', busy || !slots.length || !ids.length || allKnow, function () { groupTeach(ids, selectedSlots()); });
-    teach.id = 'gspell-teach';
-    var v = document.createElement('span'), w = document.createElement('span'); v.className = 'apply-verb'; w.className = 'apply-name';
-    v.textContent = allKnow ? 'Known:' : 'Teach ' + slots.length + ':';
-    w.textContent = ticked.length ? ticked.length + ' spell' + plural(ticked.length) : pick ? pick.name : '(pick a spell)';
-    teach.appendChild(v); teach.appendChild(w);
-    setTip(teach, allKnow ? 'Every selected Actor already knows ' + pick.name + '.' : !ids.length ? 'Pick a spell in the list (or tick several) first.' :
-      'Teach ' + (ticked.length ? 'the ' + ticked.length + ' ticked spell' + plural(ticked.length) : pick.name) + ' to the ' + slots.length + ' selected Actor' + plural(slots.length) + ', one after another.');
-    slot.appendChild(teach);
+    ticksButton(byId('apply-gspells'), 'gspell-teach', 'Teach ' + slots.length + ':', ticked.length, busy || !slots.length, function () { groupTeach(ticked, selectedSlots(), true); },
+      ' to the ' + slots.length + ' selected Actor' + plural(slots.length));
   }
   var SKILL_SHORT = ['1H', '2H', 'Arch', 'Block', 'Smith', 'HvyA', 'LtA', 'Pick', 'Lock', 'Sneak', 'Alch', 'Speech', 'Alt', 'Conj', 'Dest', 'Ill', 'Rest', 'Ench'];
   function renderGroupStats(slots, target) {
@@ -1457,7 +1515,7 @@
     var p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Current / maximum values, as on each Actor’s Overview tab. Hover a skill heading for its full name.'; box.appendChild(p);
   }
   var groupMode = false; // 0.7.131: true from Edit selected until Back to selection (or a new opening)
-  function openGroupEdit() { if (!selectedSlots().length || runner) return; groupSpellTicks = {}; groupAggressionArmed = false; groupMode = true; selected = -1; showScreen('groupedit'); showGroupTab(groupTab); }
+  function openGroupEdit() { if (!selectedSlots().length || runner) return; groupSpellTicks = {}; groupMode = true; selected = -1; showScreen('groupedit'); showGroupTab(groupTab); }
   function leaveGroupEdit() {
     if (pending || runner) return;
     if (behaviourEdit) closeBehaviourEdit();
@@ -1555,7 +1613,8 @@
       var tr = document.createElement('tr'), a = document.createElement('td'), v = document.createElement('td'), s = document.createElement('td');
       a.textContent = r.name; v.textContent = r.value; s.textContent = r.source; if (r.warn) tr.className = 'differs';
       tr.appendChild(a); tr.appendChild(v); tr.appendChild(s);
-      if (editable) { tr.tabIndex = 0; setTip(tr, 'Change ' + r.name.toLowerCase()); tr.onclick = function () { openBehaviourEdit(r.key); }; }
+      if (editable) { tr.tabIndex = 0; setTip(tr, 'Change ' + r.name.toLowerCase()); tr.onclick = function () { openBehaviourEdit(r.key); };
+        tr.onkeydown = pressRow; }
       table.appendChild(tr);
     });
     target.appendChild(table);
@@ -1605,6 +1664,8 @@
       var row = snapshot.slots[i], s = savedSocial(row);
       if (!s) { report(slotName(i) + ': follower settings are not readable right now. No change made.', 'fail'); return; }
       if (s.married) { report(slotName(i) + ' did not get follower settings changed because they are your spouse (locked).', 'fail'); return; }
+      // The script would make a child an Ally instead (or a Friend, for Marriageable): leave it out.
+      if (kidOf(row) && (change.marriage || Number(change.rank) === 4)) { report(slotName(i) + (row.child ? ' is a child' : ' has a child voice') + ': nothing changed. ' + kidNote([row]), 'fail'); return; }
       var follower = change.follower === undefined ? s.follower : change.follower, marriage = change.marriage === undefined ? s.marriage : change.marriage;
       if (s.following && !follower) { follower = true; report(slotName(i) + ' keeps follower eligibility because they are following you (dismiss them first).', 'fail'); }
       var rank = change.rank === undefined ? s.rank : Number(change.rank);
@@ -1613,12 +1674,16 @@
     });
     return items;
   }
+  // Shown in the box at the mouse, above "I understand, apply".
+  function optionTip(value) { return behaviourEdit && behaviourEdit.key === 'aggression' && value >= 2 ? 'Click to read the warning and get an Apply button at the mouse.' : 'Click to get an Apply button at the mouse; double-click to apply it.'; }
+  var AGGRESSION_WARNING = {2: 'Warning: Very aggressive NPCs attack guards and townsfolk on sight. That is a crime, and as its leader you may get the bounty. Save first.',
+    3: 'Warning: Frenzied NPCs attack everyone on sight, you included, and anyone nearby. Save first.'};
   function openBehaviourEdit(key, group) {
     if (group) { openGroupBehaviourEdit(key, group); return; }
     if (pending || !snapshot || selected < 0) return;
     var row = snapshot.slots[selected], info = behaviourSources(row);
     if (!info || info.dead || !row.canBehaviour) return;
-    behaviourEdit = {key: key, slot: selected, warned: false, chosen: 0};
+    behaviourEdit = {key: key, slot: selected, chosen: 0};
     var survival = key === 'survival', index = survival ? -1 : ['aggression', 'confidence', 'morality', 'assistance'].indexOf(key);
     var names = survival ? ['Essential', 'Protected', 'Mortal'] : PERSONALITY[index][1];
     var texts = survival ? [PROTECTION[1][1], PROTECTION[2][1], PROTECTION[3][1]] : PERSONALITY[index][2];
@@ -1640,28 +1705,21 @@
     byId('bd-note').textContent = note;
     var render = function () {
       var list = byId('bd-options'); list.textContent = '';
-      var chosen = behaviourEdit.chosen, focusItem = null;
+      var chosen = behaviourEdit.chosen;
       names.forEach(function (label, i) {
         var value = i + first, li = document.createElement('li');
         li.className = (value === chosen ? 'chosen' : '') + (value === current ? ' current' : '');
-        li.tabIndex = 0; li.setAttribute('role', 'radio'); li.setAttribute('aria-checked', value === chosen ? 'true' : 'false');
+        li.setAttribute('role', 'radio'); li.setAttribute('aria-checked', value === chosen ? 'true' : 'false');
         var h = document.createElement('strong'); h.textContent = label + (value === current ? ' (current)' : ''); li.appendChild(h);
         var p = document.createElement('span'); p.textContent = texts[i]; li.appendChild(p);
-        li.onclick = function () { var twice = doublePick('behaviour', value); behaviourEdit.chosen = value; render(); if (twice && !byId('bd-apply').disabled) applyBehaviourEdit(); };
-        setTip(li, 'Click to pick it; double-click to apply it.');
-        li.onkeydown = function (event) { if (event && (event.key === 'Enter' || event.key === ' ')) { if (event.preventDefault) event.preventDefault(); li.onclick(); } };
-        if (value === chosen) focusItem = li;
+        pickRow(li, 'behaviour', value, value === chosen);
+        setTip(li, optionTip(value));
         list.appendChild(li);
       });
-      var warn = key === 'aggression' && chosen >= 2;
-      byId('bd-warning').hidden = !warn;
-      byId('bd-warning').textContent = chosen === 3 ? 'Warning: Frenzied NPCs attack everyone on sight, you included, and anyone nearby. Save first.' :
-        'Warning: Very aggressive NPCs attack guards and townsfolk on sight. That is a crime, and as its leader you may get the bounty. Save first.';
-      behaviourEdit.warned = false;
-      byId('bd-apply').textContent = survival ? 'Apply when the menu closes' : 'Apply';
       byId('bd-caution').textContent = survival ? CAUTION_SURVIVAL : ''; byId('bd-caution').hidden = !survival;
-      byId('bd-apply').disabled = chosen === current;
     };
+    render = withPopCheck(keepRowFocus(render));
+    behaviourEdit.draw = render; behaviourEdit.current = current;
     render();
     // 0.7.128 (Q3): on the actor page the choices open as a picker in the tab's wide area, not as a pop-up.
     var dlg = byId('behaviour-dialog'); byId('npc-pages').appendChild(dlg); dlg.className = 'inline'; dlg.removeAttribute('aria-modal');
@@ -1669,81 +1727,53 @@
     renderDetails();
     var picked = byId('bd-options').querySelector('li.chosen'); if (picked) picked.focus();
   }
-  // 0.7.79 Group Edit: the same pop-up for several NPCs (key 'rank' = Relationship with you, picked for the Follower block).
-  function openGroupBehaviourEdit(key, group, pick) {
+  // 0.7.79 Group Edit: the same choices for several NPCs. 1.1.0-test18: "Relationship with you" is gone from here; it has its
+  // own table on the Follower tab since 0.7.89.
+  function openGroupBehaviourEdit(key, group) {
     if (pending || runner || !snapshot || !group.length) return;
-    var rank = key === 'rank', survival = key === 'survival', index = GROUP_BEHAVIOUR.indexOf(key) - 1;
-    var rankKeys = Object.keys(RANKS).map(Number).sort(function (a, b) { return a - b; });
-    var names = rank ? rankKeys.map(function (r) { return RANKS[r]; }) : survival ? ['Essential', 'Protected', 'Mortal'] : PERSONALITY[index][1];
-    var texts = rank ? rankKeys.map(function (r) { return RANK_NOTES[String(r)]; }) :
-      survival ? [PROTECTION[1][1], PROTECTION[2][1], PROTECTION[3][1]] : PERSONALITY[index][2];
-    var values = rank ? rankKeys : names.map(function (_, i) { return i + (survival ? 1 : 0); });
-    var current = null;
-    if (rank) {
-      var ranksNow = group.map(function (i) { var s = savedSocial(snapshot.slots[i]); return s ? s.rank : null; });
-      current = ranksNow.every(function (v) { return v !== null && v === ranksNow[0]; }) ? ranksNow[0] : null;
-    } else {
-      var seen = group.map(function (i) { return groupBehaviourValue(snapshot.slots[i], key); });
-      current = seen.every(function (v) { return v !== null && v === seen[0]; }) ? seen[0] : null;
-    }
-    behaviourEdit = {key: key, group: group, warned: false, chosen: current === null ? values[0] : current, current: current, pick: pick || null};
-    var label = rank ? 'Relationship with you' : survival ? 'Survival' : PERSONALITY[index][0];
-    byId('bd-title').textContent = label + ': ' + (pick ? pick.name : group.length + ' selected NPC' + (group.length === 1 ? '' : 's'));
-    byId('bd-about').textContent = rank ? RANK_ABOUT : ABOUT[key];
-    var keepsFriend = rank && (pick ? !!pick.friendFloor : group.some(function (i) { var s = savedSocial(snapshot.slots[i]); return s && (s.follower || s.marriage || s.following); }));
-    byId('bd-note').textContent = rank ? 'Now: ' + groupRankSummary(group) + '. Your spouse is never changed.' +
-      (keepsFriend ? ' ' + (pick ? 'This NPC can be recruited or married, so a rank below Friend is saved as Friend.' : 'NPCs that can be recruited or married get Friend instead of a lower rank.') : '') :
-      'Now: ' + groupBehaviourSummary(group, key) + '.';
+    var survival = key === 'survival', index = GROUP_BEHAVIOUR.indexOf(key) - 1;
+    var names = survival ? ['Essential', 'Protected', 'Mortal'] : PERSONALITY[index][1];
+    var texts = survival ? [PROTECTION[1][1], PROTECTION[2][1], PROTECTION[3][1]] : PERSONALITY[index][2];
+    var values = names.map(function (_, i) { return i + (survival ? 1 : 0); });
+    var seen = group.map(function (i) { return groupBehaviourValue(snapshot.slots[i], key); });
+    var current = seen.every(function (v) { return v !== null && v === seen[0]; }) ? seen[0] : null;
+    behaviourEdit = {key: key, group: group, chosen: current === null ? values[0] : current, current: current};
+    byId('bd-title').textContent = (survival ? 'Survival' : PERSONALITY[index][0]) + ': ' + group.length + ' selected NPC' + (group.length === 1 ? '' : 's');
+    byId('bd-about').textContent = ABOUT[key];
+    byId('bd-note').textContent = 'Now: ' + groupBehaviourSummary(group, key) + '.';
     var render = function () {
       var list = byId('bd-options'); list.textContent = '';
       var chosen = behaviourEdit.chosen;
       names.forEach(function (name, i) {
         var value = values[i], li = document.createElement('li');
         li.className = (value === chosen ? 'chosen' : '') + (value === current ? ' current' : '');
-        li.tabIndex = 0; li.setAttribute('role', 'radio'); li.setAttribute('aria-checked', value === chosen ? 'true' : 'false');
-        var h = document.createElement('strong'); h.textContent = name + (value === current ? (pick ? ' (current)' : ' (all of them now)') : ''); li.appendChild(h);
-        if (texts[i]) { var t = document.createElement('span'); t.textContent = texts[i]; li.appendChild(t); }
-        li.onclick = function () { var twice = doublePick('behaviour', value); behaviourEdit.chosen = value; render(); if (twice && !byId('bd-apply').disabled) applyBehaviourEdit(); };
-        setTip(li, 'Click to pick it; double-click to apply it.');
-        li.onkeydown = function (event) { if (event && (event.key === 'Enter' || event.key === ' ')) { if (event.preventDefault) event.preventDefault(); li.onclick(); } };
+        li.setAttribute('role', 'radio'); li.setAttribute('aria-checked', value === chosen ? 'true' : 'false');
+        var h = document.createElement('strong'); h.textContent = name + (value === current ? ' (all of them now)' : ''); li.appendChild(h);
+        var t = document.createElement('span'); t.textContent = texts[i]; li.appendChild(t);
+        pickRow(li, 'behaviour', value, value === chosen);
+        setTip(li, optionTip(value));
         list.appendChild(li);
       });
-      var warn = key === 'aggression' && chosen >= 2;
-      byId('bd-warning').hidden = !warn;
-      byId('bd-warning').textContent = chosen === 3 ? 'Warning: Frenzied NPCs attack everyone on sight, you included, and anyone nearby. Save first.' :
-        'Warning: Very aggressive NPCs attack guards and townsfolk on sight. That is a crime, and as their leader you may get the bounty. Save first.';
-      behaviourEdit.warned = false;
-      byId('bd-apply').textContent = rank && pick ? 'Apply when the menu closes' : survival || rank ? 'Apply to ' + group.length + ' when the menu closes' : 'Apply to ' + group.length;
-      byId('bd-caution').textContent = survival ? CAUTION_SURVIVAL : rank ? CAUTION_PENDING : ''; byId('bd-caution').hidden = !(survival || rank);
-      byId('bd-apply').disabled = chosen === current;
+      byId('bd-caution').textContent = survival ? CAUTION_SURVIVAL : ''; byId('bd-caution').hidden = !survival;
     };
+    render = withPopCheck(keepRowFocus(render));
+    behaviourEdit.draw = render;
     render();
     var dlg = byId('behaviour-dialog');
-    // 0.7.131 (Group edit parity): inside Group edit the choices open in the tab's wide area, as on an Actor's page
-    // (Relationship with you, opened from the follower table, stays a pop-up).
-    if (groupMode && !rank) {
+    // 0.7.131 (Group edit parity): inside Group edit the choices open in the tab's wide area, as on an Actor's page.
+    if (groupMode) {
       if (PAGE_TAB[screen] && embedded(screen)) leavePage(screen);
       byId('npc-pages').appendChild(dlg); dlg.className = 'inline'; dlg.removeAttribute('aria-modal');
     }
     dlg.hidden = false;
-    if (groupMode && !rank) renderDetails();
+    if (groupMode) renderDetails();
     var picked = byId('bd-options').querySelector('li.chosen'); if (picked) picked.focus();
   }
   function applyGroupBehaviourEdit() {
     var edit = behaviourEdit, key = edit.key, value = edit.chosen, group = edit.group;
-    if (key === 'rank') {
-      closeBehaviourEdit();
-      if (edit.pick) { edit.pick.done(value); return; } // the NPC's Follower & relationship window saves it (0.7.87)
-      var rankItems = socialItems(group, {rank: value}, addResult);
-      if (rankItems.length) groupAwaitingClose = true;
-      runBatch('Relationship with you: ' + RANKS[String(value)] + ' (applies when you close the menu)', rankItems); return;
-    }
-    if (key === 'aggression' && value >= 2 && !edit.warned) {
-      edit.warned = true; byId('bd-apply').textContent = 'I understand: apply'; byId('bd-warning').focus(); return;
-    }
     // 0.7.131 (Q-R3-2): inside Group edit the choices stay open; they are drawn again when the batch ends.
     var stay = groupMode && byId('behaviour-dialog').parentNode === byId('npc-pages');
-    if (stay) byId('bd-apply').disabled = true; else closeBehaviourEdit();
+    if (!stay) closeBehaviourEdit();
     var again = function () { if (stay && groupMode && behaviourEdit && behaviourEdit.group && behaviourEdit.key === key) openGroupBehaviourEdit(key, selectedSlots()); };
     var items = [], label = behaviourValueLabel(key, value), f = GROUP_BEHAVIOUR.indexOf(key) - 1;
     group.forEach(function (i) {
@@ -1772,9 +1802,6 @@
     if (!behaviourEdit) return;
     if (behaviourEdit.group) { applyGroupBehaviourEdit(); return; }
     var key = behaviourEdit.key, value = behaviourEdit.chosen;
-    if (key === 'aggression' && value >= 2 && !behaviourEdit.warned) {
-      behaviourEdit.warned = true; byId('bd-apply').textContent = 'I understand: apply'; byId('bd-warning').focus(); return;
-    }
     var slot = behaviourEdit.slot; closeBehaviourEdit();
     if (key === 'survival') send('survival', slot, String(value));
     else send('personality', slot, {aggression: 'A', confidence: 'C', morality: 'M', assistance: 'S'}[key] + value);
@@ -1836,6 +1863,11 @@
     ['follower', 'Recruitable', 'On: they agree when you ask them in dialogue (“Follow me…”). The Recruit button works either way.'],
     ['marriage', 'Marriageable', 'On: you can propose while wearing an Amulet of Mara (after “The Bonds of Matrimony” has started: talk to Maramal in Riften).']
   ];
+  var CHILD_NOTE = 'Not available for children: Marriageable and Lover. Ally is the highest relationship.'; // 1.0.1-test7
+  // 1.1.0-test19 (item 130): the same with a child voice, whatever the race.
+  var CHILD_VOICE_NOTE = 'Not available with a child voice: Marriageable and Lover. Ally is the highest relationship. Pick another voice first.';
+  function kidOf(row) { return !!(row.child || row.childVoice); }
+  function kidNote(rows) { return rows.some(function (r) { return r.child; }) ? CHILD_NOTE : CHILD_VOICE_NOTE; }
   var FOLLOWER_SAVES = 'Each toggle and each relationship row saves at once; Actor Builder applies it when you close the menu. Switching Recruitable or Marriageable on raises a relationship below Friend to Friend.';
   // 0.7.88 front door (option E step 1): the four commands go to Actor Builder's router in the DLL, the same one its own
   // dialogue lines use. It finds the follower mod that leads the NPC right now and checks the command took effect.
@@ -1874,15 +1906,19 @@
   function openFollowerPage(slot, group) {
     if (pending || runner || !snapshot) return;
     followerGroup = group && group.length ? group.slice() : null;
-    followerSlot = followerGroup ? followerGroup[0] : slot; followerSaid = '';
+    followerSlot = followerGroup ? followerGroup[0] : slot; followerSaid = ''; rankPicked = '';
     showScreen('follower'); renderFollowerPage();
   }
   function closeFollowerPage() {
     var group = followerGroup; followerSlot = -1; followerGroup = null; followerSaid = '';
     if (group) { if (groupMode) { showScreen('groupedit'); renderDetails(); renderGroupEdit(); } } else { showScreen('npc'); renderDetails(); }
   }
-  // The toggles' state over the NPCs shown: 'on' (all), 'off' (none) or 'mixed'; the spouse is left out (locked).
+  var rankState = {current: null, why: {}}; // the table as drawn: the rank all shown Actors have, and why a rank is greyed
+  var rankPicked = ''; // 1.1.0-test18, Group edit: the relationship row clicked last (lit while its box is open)
+  // The toggles' state over the NPCs shown: 'on' (all), 'off' (none) or 'mixed'; the spouse is left out (locked),
+  // and children for Marriageable (never available to them).
   function followerToggleState(key, saved) {
+    if (key === 'marriage') saved = saved.filter(function (x) { return !x.child; });
     var on = saved.filter(function (x) { return key === 'follower' ? x.follower || x.following : x.marriage; }).length;
     return {on: on, of: saved.length, state: !saved.length || !on ? 'off' : on === saved.length ? 'on' : 'mixed'};
   }
@@ -1904,8 +1940,8 @@
     }
     byId('follower-commands-note').textContent = group ? 'Recruit, Wait here, Follow me and Dismiss for several NPCs are on Group Edit’s Location tab.' : followerCommandsNote(row);
     // b. the two toggles
-    var saved = slots.map(function (i) { return savedSocial(snapshot.slots[i]); }).filter(function (x) { return x && !x.married; });
-    var states = {};
+    var saved = slots.map(function (i) { var x = savedSocial(snapshot.slots[i]); if (x) x.child = kidOf(snapshot.slots[i]); return x; }).filter(function (x) { return x && !x.married; });
+    var states = {}, isChild = !group && !!row.child, kidRows = slots.map(function (i) { return snapshot.slots[i]; }).filter(kidOf), kids = kidRows.length, allKids = kids === slots.length;
     FOLLOWER_TOGGLES.forEach(function (t) {
       var st = followerToggleState(t[0], saved), b = byId('fp-' + t[0]);
       states[t[0]] = st.state;
@@ -1914,31 +1950,49 @@
       b.textContent = t[1] + (st.state === 'on' ? ': on' : st.state === 'mixed' ? ': ' + st.on + ' of ' + st.of : ': off');
       setTip(b, t[2]);
       var locked = t[0] === 'follower' && !group && saved[0] && saved[0].following;
-      b.disabled = busy || !saved.length || !!locked;
+      // 1.0.1-test7 child Actors: never marriage-eligible (Actor Builder also refuses it in the game).
+      var childLock = t[0] === 'marriage' && allKids;
+      if (childLock) { b.textContent = t[1] + (kidNote(kidRows) === CHILD_NOTE ? ': not available for children' : ': not available with a child voice'); setTip(b, kidNote(kidRows)); }
+      b.disabled = busy || !st.of || !!locked || childLock;
       b.onclick = function () { setFollowerFlag(t[0], st.state !== 'on'); };
     });
+    // 1.0.1-test7: "Child can fight" (Actor Builder's child Actors only); saves at once, kept in the save.
+    var fight = byId('fp-childfight');
+    fight.hidden = !isChild;
+    if (isChild) {
+      fight.className = 'toggle' + (row.childFight ? ' on' : '');
+      fight.setAttribute('aria-pressed', row.childFight ? 'true' : 'false');
+      fight.textContent = 'Child can fight' + (row.childFight ? ': on' : ': off');
+      setTip(fight, 'On: this child fights and can be hurt in a fight. Off: it runs away from fights like other children (it can still be hurt).');
+      fight.disabled = busy;
+      fight.onclick = function () { if (send('childfight', followerSlot, row.childFight ? '0' : '1')) renderFollowerPage(); };
+    }
     byId('fp-toggle-about').textContent = FOLLOWER_TOGGLES.map(function (t) { return t[1] + ' — ' + t[2]; }).join(' ');
     var notes = !group && saved[0] ? followerNotes(row, saved[0]) : [];
+    if (allKids) notes.push(kidNote(kidRows));
+    else if (kids) notes.push((kidRows.every(function (r) { return r.child; }) ? 'Children' : kidRows.some(function (r) { return r.child; }) ? 'Children and Actors with a child voice' : 'Actors with a child voice') + ' among them are left out of Marriageable and Lover.');
     if (group && slots.length > saved.length) notes.push('Your spouse is never changed.');
     byId('fp-notes').textContent = notes.join(' '); byId('fp-notes').hidden = !notes.length;
     byId('fp-caution').textContent = FOLLOWER_SAVES;
     // c. the relationship table; d. below Friend greyed while a toggle is on (for every NPC shown)
-    var floor = states.follower === 'on' || states.marriage === 'on';
+    var floor = states.follower === 'on' || (states.marriage === 'on' && !kids);
     var ranks = saved.map(function (x) { return x.rank; });
     var current = ranks.length && ranks.every(function (r) { return r === ranks[0]; }) ? ranks[0] : null;
     byId('fp-rank-note').textContent = RANK_TABLE_NOTE + (floor ? ' Recruitable or Marriageable is on, so the ranks below Friend are greyed.' : '') +
       (group ? ' Now: ' + groupRankSummary(slots) + '.' : '');
     var body = byId('fp-rank-rows'); body.textContent = '';
+    rankState = {current: current, why: {}};
     RANK_ORDER.forEach(function (r) {
-      var tr = document.createElement('tr'), blocked = floor && r < 1;
-      tr.className = (r === current ? 'selected' : '') + (blocked ? ' unused' : '');
+      var childBlocked = allKids && r === 4, tr = document.createElement('tr'), blocked = (floor && r < 1) || childBlocked;
+      tr.className = ((group && rankPicked ? rankPicked === String(r) : r === current) ? 'selected' : '') + (blocked ? ' unused' : '');
       tr.setAttribute('data-rank', String(r));
-      if (blocked) { tr.setAttribute('aria-disabled', 'true'); setTip(tr, 'Needs Recruitable and Marriageable off: recruiting and marriage need Friend or better.'); }
+      pickRow(tr, 'rank', r, r === current);
+      if (blocked) { rankState.why[r] = childBlocked ? kidNote(kidRows) : 'Needs Recruitable and Marriageable off: recruiting and marriage need Friend or better.'; tr.setAttribute('aria-disabled', 'true'); setTip(tr, rankState.why[r]); }
       var name = document.createElement('td'); name.textContent = RANKS[String(r)];
       if (r === current) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = group && slots.length > 1 ? 'all of them now' : 'current'; name.appendChild(t); }
       var d = document.createElement('td'); d.textContent = RANK_SHORT[String(r)];
       tr.appendChild(name); tr.appendChild(d);
-      tr.onclick = function () { if (!blocked && !pending && !runner && r !== current) setFollowerRank(r); };
+      if (!blocked) setTip(tr, group ? 'Click to get a Save button at the mouse; double-click to save it.' : 'Click to save it (applies when you close the menu).');
       body.appendChild(tr);
     });
     byId('fp-feedback').textContent = followerSaid;
@@ -1971,6 +2025,7 @@
   }
   function setFollowerRank(rank) {
     if (pending || runner) return;
+    rankPicked = '';
     if (followerGroup) { followerSaveGroup('Relationship with you: ' + RANKS[String(rank)] + ' (applies when you close the menu)', {rank: rank}); return; }
     var s = savedSocial(snapshot.slots[followerSlot]);
     if (!s || s.married) return;
@@ -1984,9 +2039,11 @@
     return known ? text + (/^Female/.test(key.replace(/^DLC\d/, '')) ? ' (female)' : ' (male)') : key;
   }
   function suggestedVoice(row) {
+    if (row.child) return row.female ? 'FemaleChild' : 'MaleChild'; // 1.1.0-test19 (item 130): only suggested, never set
     var suffix = RACE_VOICES[String(row.race || '').replace(/ vampire$/, '')]; // 0.7.95: a vampire race suggests its race's voice
     var key = suffix ? (row.female ? 'Female' : 'Male') + suffix : '';
-    return VOICES.some(function (v) { return v[0] === key && !!v[1] === !!row.female; }) ? key : '';
+    // An adult with a child voice (it just grew up) and no voice of its race: its own voice.
+    return VOICES.some(function (v) { return v[0] === key && !!v[1] === !!row.female; }) ? key : isChildVoice(row.voice) ? 'Original' : '';
   }
   function validName(value) {
     if (!value || !/[^ ]/.test(value) || /[\x00-\x1f\x7f]/.test(value)) return false;
@@ -1995,14 +2052,14 @@
   }
   // 0.7.28 (user 2026-11-08): which confirmations keep the menu open. 'now' = applied at once; 'pending' = saved when
   // the menu closes. Everything else (race, reset, revive, deploy, recall) closes the menu to run.
-  var STAYS_OPEN = {voice: 'now', combatstyle: 'now', 'class': 'now', rename: 'pending', social: 'pending', savepreset: 'pending', deletepreset: 'now', capturenpc: 'now', renamepreset: 'now', vampireface: 'pending'}; // 0.7.101: the NPC page's vampire face switch waits for the close
+  var STAYS_OPEN = {childfight: 'now', voice: 'now', combatstyle: 'now', 'class': 'now', rename: 'pending', social: 'pending', savepreset: 'pending', deletepreset: 'now', capturenpc: 'now', renamepreset: 'now', vampireface: 'pending'}; // 0.7.101: the NPC page's vampire face switch waits for the close
   // Yellow notes (user 2026-11-08): every change the menu cannot show until it is closed and reopened says so.
   var CAUTION_PENDING = 'Saved when you close the menu. Until you close it and open it again, this menu shows the change as pending.';
   var CAUTION_CLOSES = 'This closes the menu to run. The menu shows the result only after you open it again (your hotkey, or your SKSE Menu Framework key → Actor Builder → Open Actor Builder menu).';
   var CAUTION_SURVIVAL = 'Survival changes when you close the menu. Until you close it and open it again, Actor Builder shows it as pending.';
   // Commands that change nothing in the game: no 'pending' lock, no Working… line. 0.7.56: the Options page ones
   // (settings file, bug report folder, Explorer) answer through npcbOptions.
-  var QUIET = {poll: 1, spellcosts: 1, classinfo: 1, styleinfo: 1, voiceinfo: 1, voiceplay: 1, voicestop: 1, raceinfo: 1, perksinfo: 1, hotkeycapture: 1, hotkeyclear: 1, notifications: 1, presets: 1, copyinfo: 1, options: 1, setoption: 1, bugreport: 1, openfolder: 1};
+  var QUIET = {poll: 1, spellcosts: 1, classinfo: 1, styleinfo: 1, voiceinfo: 1, voiceplay: 1, voicestop: 1, voicestate: 1, raceinfo: 1, perksinfo: 1, hotkeycapture: 1, hotkeyclear: 1, notifications: 1, presets: 1, copyinfo: 1, options: 1, setoption: 1, bugreport: 1, openfolder: 1};
   function envelope(verb, slot, text) {
     return [snapshot.generation, snapshot.session, verb, slot, text || ''].join('|');
   }
@@ -2043,13 +2100,6 @@
     if (section.parentNode !== host) host.appendChild(section);
     var info = PAGE_INFO[key] && byId(PAGE_INFO[key]);
     if (info) { var to = inside ? byId('npc-info') : section; if (info.parentNode !== to) to.appendChild(info); }
-    // 0.7.129 (item 83, Q-R2-1): the Apply button goes to its own frame under the left buttons; back for Group edit.
-    var apply = byId(key + '-apply');
-    if (apply) {
-      if (!apply.npcbHome) apply.npcbHome = apply.parentNode;
-      var into = inside ? byId('npc-apply') : apply.npcbHome;
-      if (apply.parentNode !== into) { if (inside) into.appendChild(apply); else { into.insertBefore(apply, into.firstChild); apply.hidden = false; } }
-    }
   }
   function showScreen(next) {
     if (next === 'overview' || next === 'options') next = next === 'options' ? 'settings' : 'roster';
@@ -2085,6 +2135,7 @@
     if (actor && groupMode) name = 'Group edit';
     byId('page-name').textContent = name;
     if (actor) paintNpcTabs();
+    checkMousePop(); // RACE-POPUP
     paintMoreBelowSoon();
   }
   // Which tab button is lit and which areas of the actor page show (left dock, top-right box, wide area).
@@ -2106,17 +2157,13 @@
     byId('dock-perks').hidden = t !== 'perks';
     Object.keys(PAGE_INFO).forEach(function (k) { var d = byId(PAGE_INFO[k]); if (d.parentNode === info) d.hidden = screen !== k; else d.hidden = false; });
     var picker = PAGE_TAB[screen] === t && embedded(screen);
-    // 0.7.129 (item 83): Teach spells shows the spell's info pane top right and its Teach button in the Apply frame.
+    // 0.7.129 (item 83): Teach spells shows the spell's info pane top right. 1.1.0-test18: the frame under the left column
+    // holds only its Teach button for ticked spells; every list applies from the box at the mouse.
     var teach = t === 'spells' && spellView === 'teach';
     // 0.7.131 (item 94): Known spells shows the same pane (the clicked spell's info); Hide spell / Hidden spells only on Teach.
     byId('spell-pane').hidden = t !== 'spells';
     document.querySelector('#spell-pane .spell-side-tools').hidden = !teach;
-    var applyFrame = byId('npc-apply'), anyApply = false;
-    Array.prototype.forEach.call(applyFrame.children, function (el) {
-      var mine = el.id === 'apply-spells' ? teach : picker && el.id === screen + '-apply';
-      el.hidden = !mine; if (mine) anyApply = true;
-    });
-    applyFrame.hidden = !anyApply;
+    byId('npc-apply').hidden = byId('apply-spells').hidden = !teach; byId('apply-gspells').hidden = true;
     var top = t === 'stats' || t === 'behaviour' || t === 'perks' || t === 'spells' || (picker && !!PAGE_INFO[screen]);
     // The info pane keeps one size and scrolls inside (pickers and Teach spells); spells' Known view has no pane.
     var fixed = (picker && !!PAGE_INFO[screen]) || t === 'spells';
@@ -2134,19 +2181,14 @@
     document.querySelector('#npc .npc-step').hidden = groupMode;
     byId('tab-perks').hidden = groupMode;
   }
-  // Group edit's tabs: the same areas as an Actor's (left column, top-right box, wide area, Apply frame).
+  // Group edit's tabs: the same areas as an Actor's (left column, top-right box, wide area, Teach frame).
   function paintGroupTabs() {
     var t = groupTab, info = byId('npc-info');
     NPC_TABS.forEach(function (k) { byId('tab-' + k).className = k === t ? 'active' : ''; });
     ['panel-stats', 'npc-summary', 'panel-behaviour', 'panel-perks', 'perks-detail', 'spells', 'info-spells', 'dock-follower', 'dock-spells', 'dock-perks', 'npc-tab-hint', 'spell-pane'].forEach(function (id) { byId(id).hidden = true; });
     Object.keys(PAGE_INFO).forEach(function (k) { var d = byId(PAGE_INFO[k]); if (d.parentNode === info) d.hidden = screen !== k; else d.hidden = false; });
     var picker = PAGE_TAB[screen] === t && embedded(screen), spells = t === 'spells';
-    var applyFrame = byId('npc-apply'), anyApply = false;
-    Array.prototype.forEach.call(applyFrame.children, function (el) {
-      var mine = el.id === 'apply-gspells' ? spells : el.id !== 'apply-spells' && picker && el.id === screen + '-apply';
-      el.hidden = !mine; if (mine) anyApply = true;
-    });
-    applyFrame.hidden = !anyApply;
+    byId('npc-apply').hidden = byId('apply-gspells').hidden = !spells; byId('apply-spells').hidden = true;
     byId('gpanel-top').hidden = !(spells || t === 'behaviour');
     byId('gpanel-wide').hidden = false; byId('group-results-box').hidden = false; byId('group-progress').hidden = false;
     var top = spells || t === 'behaviour' || (picker && !!PAGE_INFO[screen]);
@@ -2156,7 +2198,7 @@
   // Leaves an open picker without the redraws its Back button does (a tab switch draws the new tab itself).
   function leavePage(key) {
     if (key === 'class') classSlot = -1; else if (key === 'style') styleSlot = -1; else if (key === 'race') raceSlot = -1;
-    else if (key === 'voice') { send('voicestop', -1); voiceSlot = -1; } else if (key === 'follower') { followerSlot = -1; followerSaid = ''; }
+    else if (key === 'voice') { send('voicestop', -1); voicePlaying = ''; voiceSlot = -1; } else if (key === 'follower') { followerSlot = -1; followerSaid = ''; }
     if (groupMode) { // 0.7.131: a Group edit picker goes back to its tab
       if (key === 'class') classGroup = null; else if (key === 'style') styleGroup = null; else if (key === 'race') raceGroup = null;
       else if (key === 'voice') voiceGroup = null; else if (key === 'follower') followerGroup = null;
@@ -2188,36 +2230,489 @@
     lastPick = twice ? {kind: '', key: '', at: 0} : {kind: kind, key: key, at: now};
     return twice;
   }
+  // ==== AT-MOUSE (1.1.0-test17, user 2026-12-12; grew out of 1.1.0's race popup): every question opens at the mouse, next
+  // to the button or row that asked, never over it and never under the pointer. Two steps: 1 is #race-pop, the small box
+  // after a click on a list row (1.1.0-test18: every list, see LISTS; the id is from the first one); 2 is #confirmation
+  // itself with the class at-mouse (no dark veil), so its text, boxes, confirm button and Esc stay one piece of code. A box
+  // with a text field (Rename, Save NPC, Rename preset) also gets the class typed: a light veil, and a click outside does
+  // not close it. With no click to open at (the page opened it by itself), the question stays in the middle. ====
+  // {step, list + key: the row it belongs to or '', opener, area, point, ctx, top: the opener's place, at: open time, side,
+  //  sig: what the small box said, typed}
+  var mousePop = null;
+  function mousePopOpen() { return !!mousePop; }
+  function mousePopBox() { return mousePop && mousePop.step === 2 ? byId('confirmation').querySelector('.dialog') : byId('race-pop'); }
+  function insideMousePop(el) { var b = mousePop && mousePopBox(); return !!(b && el && b.contains(el)); }
+  function popContext() {
+    return [screen, selected, npcTab, groupMode, groupTab, raceSlot, raceGroup, classSlot, classGroup, styleSlot, styleGroup, voiceSlot, voiceGroup && voiceGroup.slots, followerSlot, followerGroup,
+      spellSlot, spellView, behaviourEdit ? behaviourEdit.key : ''].join('|');
+  }
+  // ---- list rows ----
+  // Every row of a pick list is marked with its list and key. What takes the click and the focus is the row, or its name
+  // button where the row also holds a tick box. One row per list is in the Tab order: the lit one, else the first.
+  function pickRow(row, list, key, lit) {
+    var el = rowFocus(row);
+    row.setAttribute('data-pick', list); row.setAttribute('data-key', String(key)); el.tabIndex = lit ? 0 : -1;
+    el.onclick = function (event) { clickRow(list, String(key), event); };
+  }
+  function rowFocus(row) { return row.querySelector('button.pick') || row; }
+  function listRows(list) { return Array.prototype.slice.call(document.querySelectorAll('[data-pick="' + list + '"]')); }
+  function rowEl(list, key) { return listRows(list).filter(function (r) { return r.getAttribute('data-key') === String(key); })[0] || null; }
+  // The list row an element stands for (not its tick box); null when it is something else.
+  function rowOf(el) {
+    for (var r = el; r && r !== document && r.getAttribute; r = r.parentNode) if (r.getAttribute('data-pick')) return rowFocus(r).contains(el) ? r : null;
+    return null;
+  }
+  function focusRow(list, key) {
+    var row = rowEl(list, key), el = row && rowFocus(row);
+    if (el && document.activeElement !== el) el.focus({preventScroll: true});
+  }
+  // Scrolls just enough to see the whole row: clear of the table's fixed header and of the "More below" strip (2 rem).
+  function showRow(row) {
+    if (!row) return;
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    for (var p = row.parentNode; p && p !== document.body && p.nodeType === 1; p = p.parentNode) {
+      if (!/(auto|scroll)/.test(window.getComputedStyle(p).overflowY) || p.scrollHeight <= p.clientHeight) continue;
+      var r = row.getBoundingClientRect(), q = p.getBoundingClientRect(), head = p.classList.contains('table-wrap') ? p.querySelector('thead') : null;
+      var top = q.top + p.clientTop + (head ? head.offsetHeight : 0) + 2, bottom = q.top + p.clientTop + p.clientHeight - 2.1 * rem;
+      if (r.bottom > bottom) p.scrollTop += Math.ceil(r.bottom - bottom);
+      r = row.getBoundingClientRect(); if (r.top < top) p.scrollTop -= Math.ceil(top - r.top);
+    }
+  }
+  // A redraw replaces the rows: the focus goes back to the same row, and each list keeps one row in the Tab order.
+  function keepRowFocus(render) {
+    return function () {
+      var had = rowOf(document.activeElement), list = had && had.getAttribute('data-pick'), key = had && had.getAttribute('data-key');
+      var out = render.apply(this, arguments);
+      if (had && !document.body.contains(had)) focusRow(list, key);
+      Object.keys(LISTS).forEach(function (l) {
+        var one = '[data-pick="' + l + '"]', first = document.querySelector(one);
+        if (first && !document.querySelector(one + '[tabindex="0"],' + one + ' > button[tabindex="0"]')) rowFocus(first).tabIndex = 0;
+      });
+      return out;
+    };
+  }
+  // What was clicked, so that it can be found again: a redraw replaces the buttons and rows, and a kept element measures 0.
+  function openerOf(el) {
+    var row = el && (el.getAttribute('data-pick') ? el : rowOf(el));
+    return row ? {list: row.getAttribute('data-pick'), key: row.getAttribute('data-key'), el: row} : el ? {id: el.id || '', el: el} : null;
+  }
+  function openerEl(o) {
+    var el = !o ? null : o.list ? rowEl(o.list, o.key) : o.id ? byId(o.id) : o.el;
+    return el && document.body.contains(el) && el.offsetWidth ? el : null;
+  }
+  function focusOpener(o) { var el = openerEl(o); if (el && o.list) el = rowFocus(el); if (el && document.activeElement !== el) el.focus(); }
+  function clearPlace(section) {
+    var d = section.querySelector('.dialog');
+    section.classList.remove('at-mouse'); section.classList.remove('typed'); d.classList.remove('flip');
+    d.style.left = d.style.top = d.style.width = d.style.maxHeight = '';
+  }
+  function hideMousePop() {
+    if (!mousePop) return;
+    mousePop = null;
+    if (byId('race-pop')) byId('race-pop').hidden = true;
+    var q = byId('confirmation');
+    if (q.classList.contains('at-mouse')) { q.hidden = true; proposal = null; }
+    clearPlace(q);
+  }
+  // Where the click was. A click made with the keyboard (Enter) has no mouse position: null = use the row or button itself.
+  // Should the game's web view leave detail at 0 for a real click, the last mouse press (under a second ago) says where.
+  var lastPress = {x: 0, y: 0, at: 0};
+  document.addEventListener('mousedown', function (event) { lastPress = {x: event.clientX, y: event.clientY, at: Date.now()}; }, true);
+  function clickPoint(event) {
+    if (event && event.detail > 0 && typeof event.clientX === 'number') return {x: event.clientX, y: event.clientY};
+    return event && event.type === 'click' && Date.now() - lastPress.at < 1000 ? {x: lastPress.x, y: lastPress.y} : null;
+  }
+  // The last click on a button or list row, measured before anything is redrawn. Questions read it themselves, so the code
+  // that asks one needs no change. A click inside a question (Continue…) keeps the first opener, for Esc and the checks below.
+  var lastClick = null;
+  document.addEventListener('click', function (event) {
+    var el = event.target;
+    while (el && el !== document && el.tagName !== 'BUTTON' && !rowOf(el)) el = el.parentNode;
+    if (el && el !== document) el = rowOf(el) || el;
+    lastClick = el && el !== document ? {opener: insideMousePop(el) ? mousePop.opener : openerOf(el), area: anchorArea(el), point: clickPoint(event), at: Date.now()} : null;
+  }, true);
+  function recentClick() { return lastClick && Date.now() - lastClick.at < 1000 && openerEl(lastClick.opener) && lastClick.area.right > lastClick.area.left ? lastClick : null; }
+  // What the box must not cover. A list row: the part of it that can be seen (its table scrolls), and the right end of its
+  // name. A button: the button, or its whole table row.
+  function anchorArea(el) {
+    var pick = !!el.getAttribute('data-pick'), host = !pick && el.parentNode && el.parentNode.tagName === 'TD' ? el.parentNode.parentNode : el;
+    var r = host.getBoundingClientRect(), own = el.getBoundingClientRect(), top = Math.max(0, r.top), bottom = Math.min(window.innerHeight, r.bottom);
+    for (var p = host.parentNode; p && p !== document.body && p.nodeType === 1; p = p.parentNode) {
+      if (!/(auto|scroll|hidden)/.test(window.getComputedStyle(p).overflowY)) continue;
+      var pr = p.getBoundingClientRect(), head = p.classList.contains('table-wrap') && p.querySelector('thead');
+      // 1.1.0-test19: a tall row can be partly under the table's fixed header; that part cannot be seen either
+      top = Math.max(top, pr.top + (head && !head.contains(host) ? head.offsetHeight : 0)); bottom = Math.min(bottom, pr.bottom);
+    }
+    var area = {button: !pick, top: top, bottom: Math.max(top, bottom), rawTop: own.top, left: own.left, right: own.right};
+    if (pick) { var name = document.createRange(); name.selectNodeContents(rowFocus(el) === el ? el.children[0] : rowFocus(el)); area.nameRight = Math.max(r.left, name.getBoundingClientRect().right) + 8; }
+    return area;
+  }
+  // Puts the box next to the pointer: above the row or button (the box's buttons are then the nearest part), else below it,
+  // with a corner at the pointer's x. It tries the widths in turn, so long text gets wider before it gets a scroll bar. Only
+  // when neither side can hold it, it goes beside the button or the row's name. The pointer is never inside the box.
+  // aside (rem): starts that far beside the pointer, so a straight move up or down to the next row misses the box.
+  function placeAtMouse(box, point, area, widths, aside) {
+    var W = window.innerWidth, H = window.innerHeight, rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16, m = 8, gap = 4;
+    var at = point || {x: area.button ? Math.min(area.left + 2 * rem, (area.left + area.right) / 2) : area.left + 2 * rem, y: (area.top + area.bottom) / 2};
+    var edgeUp = Math.min(area.top, at.y) - gap, edgeDown = Math.max(area.bottom, at.y) + gap, up = edgeUp - m, down = H - m - edgeDown;
+    var put = function (left, top) { box.style.left = Math.round(left) + 'px'; box.style.top = Math.round(top) + 'px'; box.classList.toggle('flip', left + box.offsetWidth / 2 < at.x); }; // flip: buttons on the pointer's side
+    var size = function (w, max) { box.style.width = w ? w + 'px' : ''; box.style.maxHeight = max ? Math.floor(max) + 'px' : 'none'; return {w: box.offsetWidth, h: box.offsetHeight}; };
+    var off = (aside || 0) * rem;
+    var across = function (w) { return at.x + off + w <= W - m ? at.x + off : at.x - off - w >= m ? at.x - off - w : Math.max(m, W - m - w); };
+    put(0, 0);
+    var wide = widths.map(function (w) { return w ? Math.min(w * rem, W - 2 * m) : 0; }), s;
+    for (var i = 0; i < wide.length; i++) {
+      s = size(wide[i], 0);
+      if (s.h <= up) { put(across(s.w), edgeUp - s.h); return 'above'; }
+      if (s.h <= down) { put(across(s.w), edgeDown); return 'below'; }
+    }
+    // Beside: next to the button, or over the rest of the row but not its name.
+    var rightFrom = area.button ? area.right + gap : Math.max(area.nameRight, at.x + gap), leftTo = area.button ? area.left - gap : at.x - gap;
+    var rightRoom = W - m - rightFrom, leftRoom = leftTo - (area.button ? m : area.nameRight);
+    var room = Math.max(rightRoom, leftRoom), onRight = rightRoom >= leftRoom;
+    var beside = function () { put(onRight ? rightFrom : leftTo - s.w, Math.max(m, Math.min(at.y, H - m - s.h))); };
+    for (i = 0; i < wide.length; i++) {
+      if (wide[i] > room) break;
+      s = size(wide[i], 0);
+      if (s.h <= H - 2 * m) { beside(); return 'beside'; }
+    }
+    // Very large text on a small screen: a narrower box beside a button, when that shows more than a scroll bar above or below.
+    if (area.button && room >= 20 * rem) {
+      s = size(Math.min(room, wide[wide.length - 1]), H - 2 * m);
+      if (s.h > Math.max(up, down)) { beside(); return 'beside, narrow'; }
+    }
+    // Last resort: the larger side, as wide as allowed, with a scroll bar (the buttons stay in view).
+    s = size(wide[wide.length - 1], Math.max(up, down));
+    put(across(s.w), up >= down ? edgeUp - s.h : edgeDown); return up >= down ? 'above, scrolls' : 'below, scrolls';
+  }
+  var QUESTION_WIDTHS = [33.75, 44, 56];
+  function placeQuestion(p, box) {
+    p.side = placeAtMouse(box, p.point, p.area, QUESTION_WIDTHS);
+    box.scrollTop = 0; p.bottom = box.getBoundingClientRect().bottom;
+  }
+  // propose and groupConfirm end here: the question they just filled goes to the mouse. The small box of a list names its
+  // row itself (rowAsks); every other question uses the last click.
+  var rowAsks = null; // {list, key, point}
+  function askedFrom() {
+    if (!rowAsks) return recentClick();
+    var row = rowEl(rowAsks.list, rowAsks.key);
+    // measured now: with very large text the box in the middle had pushed the page along
+    return row && {opener: openerOf(row), point: rowAsks.point, area: anchorArea(row)};
+  }
+  function questionAtMouse(typed) {
+    var c = askedFrom(); if (!c) return;
+    var q = byId('confirmation');
+    q.classList.add('at-mouse'); q.classList.toggle('typed', !!typed);
+    if (rowAsks) c = askedFrom(); // again: without the veil's box the page is back in place
+    mousePop = {step: 2, list: rowAsks ? rowAsks.list : '', key: rowAsks ? rowAsks.key : '', opener: c.opener, area: c.area, point: c.point, typed: !!typed, ctx: popContext(), top: openerEl(c.opener).getBoundingClientRect().top, at: Date.now()};
+    hideTip(); placeQuestion(mousePop, mousePopBox());
+  }
+  // The two windows with a text field of their own (Save NPC, Rename preset).
+  var typedBox = null; // {id, opener, area, point, side}
+  function dialogAtMouse(id) {
+    var c = askedFrom(); if (!c) return;
+    byId(id).classList.add('at-mouse'); byId(id).classList.add('typed');
+    typedBox = {id: id, opener: c.opener, area: c.area, point: c.point};
+    hideTip(); placeQuestion(typedBox, byId(id).querySelector('.dialog'));
+  }
+  function dialogClosed(id, focusBack) {
+    byId(id).hidden = true;
+    if (!typedBox || typedBox.id !== id) return;
+    var opener = typedBox.opener; typedBox = null; clearPlace(byId(id));
+    if (focusBack) focusOpener(opener);
+  }
+  // A line of text appeared in a box someone types in: it grows away from the button it belongs to and stays on screen.
+  function refitTyped() {
+    var p = typedBox || (mousePop && mousePop.typed ? mousePop : null); if (!p) return;
+    var box = typedBox ? byId(typedBox.id).querySelector('.dialog') : mousePopBox(), H = window.innerHeight, m = 8;
+    box.style.maxHeight = H - 2 * m + 'px';
+    var h = box.offsetHeight, top = /^above/.test(p.side) ? p.bottom - h : parseFloat(box.style.top) || m;
+    box.style.top = Math.round(Math.max(m, Math.min(top, H - m - h))) + 'px';
+  }
+  // Group edit: the selected Actors that are not of this race yet (the same test as applyGroupRace).
+  function othersOf(picked) {
+    return raceGroup.map(function (i) { return snapshot.slots[i]; }).filter(function (r) {
+      return !sameRace(r, picked);
+    });
+  }
+  // Why this race cannot be applied now ('' = it can).
+  function raceBlocked(picked) {
+    var name = raceFullName(picked);
+    if (pending || runner || (snapshot && snapshot.busy)) return 'Wait until the last change is done.';
+    if (raceGroup) {
+      var rows = raceGroup.map(function (i) { return snapshot.slots[i]; }), other = othersOf(picked);
+      if (!other.length) return (rows.length === 1 ? 'Already ' : 'All ' + rows.length + ' are already ') + name + '.';
+      return other.some(function (r) { return r.canRace; }) ? '' : 'None of them can change race right now.';
+    }
+    var row = snapshot.slots[raceSlot];
+    if (raceData && raceData.slot === raceSlot && raceData.current === picked.key) return 'Already ' + name + '.';
+    return row.canRace ? '' : 'Not possible right now (state: ' + (row.state || 'unknown') + ').';
+  }
+  function pickedRace(key) { return byKey(raceRows(), key); }
+  // ---- the small box: one short entry per list ----
+  // choose(key): lights the row and shows its info. box(key): what the box says: why (it cannot be done now; nothing else
+  // is shown then), notes [[class, text]] above the buttons, buttons [{verb, name, run, ...}]. A button with asks opens a
+  // question or window; with stays it leaves the box open. twice: the button a double-click presses; none when the box
+  // holds a warning, so a double-click never skips one. direct(): the list has no box now; a click calls save(key).
+  var WAIT = 'Wait until the last change is done.';
+  function notNow(row) { return 'Not possible right now (state: ' + (row.state || 'unknown') + ').'; }
+  function changing() { return pending || !!runner; }
+  function byKey(rows, key) { return rows.filter(function (r) { return String(r.key) === String(key); })[0] || null; }
+  // The common shape (Class, Combat style, Voice, Personality, Survival, Relationship, spells). o: name, notes, run, warn
+  // (a double-click must not skip it); for one Actor: row, can, has; for a group: slots, can(row), has(row) and the words.
+  function applyBox(o) {
+    var verb = o.verb || 'Apply', to = o.to || ' to ', tail = o.tail || '', mark = /[.!?\u2026]$/.test(o.name) ? '' : '.', all = o.slots ? o.slots.map(function (i) { return snapshot.slots[i]; }) : [o.row];
+    if (changing()) return {why: WAIT};
+    var others = all.filter(function (r) { return !o.has(r); }), doable = others.filter(o.can), n = all.length;
+    if (!others.length) return {why: o.already ? o.already(n) : n === 1 ? 'Already ' + o.name + mark : 'All ' + n + ' already have ' + o.name + mark};
+    if (!doable.length) return {why: n === 1 ? notNow(all[0]) : o.none || 'None of them can change this right now.'};
+    var go = {verb: (o.warn ? 'I understand, ' + verb.toLowerCase() : verb) + (o.slots ? to + (doable.length === n ? n : doable.length + ' of ' + n) : '') + tail + ': ', name: o.name, run: o.run, glow: o.warn === 'danger', tip: o.later ? 'Saved now; it changes when the menu closes.' : 'Done at once; the menu stays open.'};
+    return {notes: o.notes || [], buttons: [go], twice: o.warn || (o.notes || []).length ? null : go};
+  }
+  function canFlag(flag) { return function (r) { return !!r[flag]; }; }
+  function teachBox(id, slots, run) {
+    var e = spellEntry(id); if (!e) return null;
+    return applyBox({verb: 'Teach', name: e.name, slots: slots.length > 1 || groupMode ? slots : null, row: snapshot.slots[slots[0]], can: canFlag('canSpells'), has: function (r) { return knowsSpell(r, id); },
+      already: function (n) { return n === 1 ? slotName(slots[0]) + ' already knows ' + e.name + '.' : 'All ' + n + ' already know ' + e.name + '.'; }, run: run});
+  }
+  var LISTS = {
+    race: {label: 'Change race', asks: true, choose: function (key) { racePicked = key; renderRacePage(); }, box: function (key) {
+      var picked = byKey(raceRows(), key); if (!picked) return null;
+      var why = raceBlocked(picked); if (why) return {why: why};
+      var go = {verb: raceGroup ? 'Change ' + othersOf(picked).filter(canFlag('canRace')).length + ' to: ' : 'Apply: ', name: raceFullName(picked) + '\u2026', asks: true,
+        run: function () { if (raceGroup) applyGroupRace(); else propose('race', raceSlot); }};
+      return {notes: [], buttons: [go], twice: go};
+    }},
+    'class': {label: 'Change class', choose: function (key) { classPicked = key; renderClassPage(); }, box: function (key) {
+      var r = byKey(classRows(), key); if (!r) return null;
+      return applyBox({name: r.label, notes: r.warn ? [['caution', r.warn]] : [], slots: classGroup, row: snapshot.slots[classSlot], can: canFlag('canClass'), has: function (row) { return currentClassKey(row) === r.key; }, run: applyClass});
+    }},
+    style: {label: 'Change combat style', choose: function (key) { stylePicked = key; renderStylePage(); }, box: function (key) {
+      var r = byKey(styleRows(), key); if (!r) return null;
+      return applyBox({name: r.label, notes: r.warn ? [['caution', r.warn]] : [], slots: styleGroup, row: snapshot.slots[styleSlot], can: canFlag('canCombatStyle'), has: function (row) { return currentStyleKey(row) === r.key; }, run: applyStyle});
+    }},
+    voice: {label: 'Change voice', choose: function (key) { voicePicked = key; renderVoicePage(); }, box: function (key) {
+      var r = byKey(voiceRows(), key); if (!r) return null;
+      var notes = []; if (talkWarning(r)) notes.push(['caution', talkWarning(r)]); if (r.extra) notes.push(['caution', EXTRA_VOICE_NOTE]);
+      var slots = voiceGroup ? voiceGroup.slots : [voiceSlot], refused = r.child ? childVoiceWhyAll() : '';
+      if (r.child && !refused && slots.some(function (i) { var s = savedSocial(snapshot.slots[i]); return s && !childVoiceWhy(snapshot.slots[i]) && (s.marriage || s.rank === 4); })) {
+        notes.push(['caution', 'With a child voice: Marriageable goes off and Lover becomes Ally' + (voiceGroup ? ' for those that have it.' : '.')]);
+      }
+      var box = applyBox({name: r.label, notes: notes, slots: voiceGroup && voiceGroup.slots, row: snapshot.slots[voiceSlot], can: function (row) { return !!row.canVoice && !(r.child && childVoiceWhy(row)); },
+        has: function (row) { return voiceGroup ? row.voice === r.key : currentVoiceKey() === r.key; }, run: applyVoice});
+      if (box.why === WAIT) return box;
+      if (refused) box.why = box.why && /^A(lready|ll) /.test(box.why) ? box.why : refused;
+      // The current voice, and a child voice this Actor cannot have, can be heard too: the box says so and still has Play sample.
+      if (box.why) box = {notes: [['why', box.why]], buttons: [], twice: null};
+      box.buttons.push({verb: '', name: voicePlaying === r.key ? '\u25A0 Stop' : '\u25B6 Play sample', live: true, stays: true, quiet: true, tip: voicePlaying === r.key ? 'Stops the sample.' : 'Plays one recorded line of this voice.', run: sampleButton, off: r.compressed ? NO_SAMPLE : r.lines === 0 ? 'No recorded lines to play.' : ''});
+      return box;
+    }},
+    behaviour: {label: 'Change this setting', choose: function (key) { behaviourEdit.chosen = Number(key); behaviourEdit.draw(); }, box: function (key) {
+      if (!behaviourEdit) return null;
+      var edit = behaviourEdit, value = Number(key), survival = edit.key === 'survival', warn = edit.key === 'aggression' && value >= 2;
+      return applyBox({name: behaviourValueLabel(edit.key, value), tail: survival ? ' when the menu closes' : '', later: survival, warn: warn ? 'danger' : '', notes: warn ? [['danger', edit.group ? AGGRESSION_WARNING[value].replace('its leader', 'their leader') : AGGRESSION_WARNING[value]]] : [], slots: edit.group, row: snapshot.slots[edit.slot],
+        can: function (r) { return groupBehaviourValue(r, edit.key) !== null && !!r.canBehaviour; }, has: function (r) { return edit.group ? groupBehaviourValue(r, edit.key) === value : edit.current === value; },
+        already: function (n) { return (n === 1 ? 'Already ' : 'All ' + n + ' are already ') + behaviourValueLabel(edit.key, value) + '.'; }, run: applyBehaviourEdit});
+    }},
+    // One Actor's relationship rows save with one click, as before (harmless, easily changed back). Group edit: a box.
+    rank: {label: 'Relationship with you', direct: function () { return !followerGroup; }, save: function (key) { if (!changing() && !rankState.why[key] && Number(key) !== rankState.current) setFollowerRank(Number(key)); },
+      choose: function (key) { rankPicked = key; renderFollowerPage(); }, box: function (key) {
+        if (rankState.why[key]) return {why: rankState.why[key]};
+        var of = function (r) { return savedSocial(r); }, lover = Number(key) === 4, kid = function (r) { return lover && kidOf(r); }, kids = followerGroup ? followerGroup.map(function (i) { return snapshot.slots[i]; }).filter(kid) : [];
+        return applyBox({verb: 'Save', to: ' for ', later: true, name: RANKS[key], slots: followerGroup, can: function (r) { var s = of(r); return !!s && !s.married && !kid(r); }, none: kids.length ? kidNote(kids) : '', has: function (r) { var s = of(r); return !!s && s.rank === Number(key); },
+          already: function (n) { return (n === 1 ? 'Already ' : 'All ' + n + ' are already ') + RANKS[key] + '.'; }, run: function () { setFollowerRank(Number(key)); }});
+      }},
+    spell: {label: 'Teach spell', choose: function (key) { spellPicked = key; spellListKey = ''; renderSpells(); }, box: function (key) { return teachBox(key, [spellSlot], function () { teachOne(key); }); }},
+    gspell: {label: 'Teach spell', choose: function (key) { groupSpellPick = key; renderGroupEdit(); }, box: function (key) { return teachBox(key, selectedSlots(), function () { groupTeach([key], selectedSlots()); }); }},
+    preset: {label: 'Saved NPC', asks: true, choose: function (key) { presetPicked = key; renderPresetPage(); }, box: function (key) {
+      var p = presetById(key), row = snapshot.slots[selected]; if (!p || !row) return null;
+      if (changing()) return {why: WAIT};
+      var why = (p.sex === 'Female') !== !!row.female ? 'A ' + p.sex.toLowerCase() + ' NPC: cannot be loaded onto ' + (row.name || 'this NPC') + '.' : row.canRace ? '' : 'Loading is not possible right now (state: ' + (row.state || 'unknown') + ').';
+      var load = {verb: '', name: 'Load\u2026', asks: true, run: loadPreset, off: why};
+      return {notes: why ? [['why', why]] : [], buttons: [load, {verb: '', name: 'Rename\u2026', asks: true, quiet: true, tip: 'Give this saved NPC another name.', run: openRenameDialog}, {verb: '', name: 'Delete\u2026', asks: true, quiet: true, run: deletePreset}], twice: why ? null : load};
+    }}
+  };
+  function boxText(box) { return JSON.stringify([box.why || '', box.notes || [], (box.buttons || []).map(function (b) { return [b.verb, b.live ? '' : b.name, b.off || '']; })]); } // live: the name may change while the box is open (Play sample / Stop)
+  function clickRow(list, key, event) {
+    var L = LISTS[list], point = clickPoint(event), twice = doublePick(list, key), again = mousePop && mousePop.step === 1 && mousePop.list === list && mousePop.key === key;
+    cancel();
+    if (L.direct && L.direct()) { L.save(key); return; }
+    L.choose(key);
+    var box = L.box(key); if (!box) return;
+    if (twice && box.twice) { pressPick(list, key, box.twice, point); return; } // double-click: straight to it
+    if (again && !twice) return; // a slow second click on the same row closes the box
+    openPick(list, key, point);
+  }
+  function openPick(list, key, point) {
+    var L = LISTS[list], say = L.box(key), row = rowEl(list, key), box = byId('race-pop'); if (!say || !row) return;
+    if (!box) { box = document.createElement('div'); box.id = 'race-pop'; box.setAttribute('role', 'dialog'); byId('app').appendChild(box); }
+    box.textContent = ''; box.className = say.why ? 'blocked' : ''; box.setAttribute('aria-label', L.label);
+    (say.why ? [['', say.why]] : say.notes).forEach(function (n) { var p = document.createElement('p'); p.className = n[0]; p.textContent = n[1]; box.appendChild(p); });
+    var bar = document.createElement('div'); bar.className = 'toolbar';
+    (say.buttons || []).forEach(function (b, i) {
+      var go = button('', !!b.off, function (event) {
+        var at = clickPoint(event);
+        // The second half of a double-click lands on nothing that changes an Actor; with a red warning a quick second key press neither.
+        if ((at ? !b.asks : b.glow) && mousePop && Date.now() - mousePop.at < 400) return;
+        pressPick(list, key, b, at);
+      }), verb = document.createElement('span'), what = document.createElement('span');
+      go.id = i ? 'race-pop-' + (i + 1) : 'race-pop-apply'; go.className = (b.quiet ? 'quiet' : '') + (b.glow ? ' warn-glow' : '');
+      verb.className = 'apply-verb'; verb.textContent = b.verb; what.textContent = b.name;
+      if (b.verb) go.appendChild(verb);
+      go.appendChild(what); setTip(go, b.off || b.tip || 'Asks first.'); bar.appendChild(go);
+    });
+    if (bar.children.length) box.appendChild(bar);
+    box.hidden = false; hideTip();
+    var area = anchorArea(row), text = !say.why && say.notes.some(function (n) { return n[0] !== 'why'; });
+    var side = placeAtMouse(box, point, area, text ? [26, 36, 48] : [0], L.asks ? 0 : 1.5);
+    mousePop = {step: 1, list: list, key: key, opener: openerOf(row), ctx: popContext(), top: area.rawTop, at: Date.now(), sig: boxText(say), side: side};
+    var first = popButtons()[0]; if (!point && first) first.focus();
+  }
+  function popButtons() { return Array.prototype.filter.call(byId('race-pop') ? byId('race-pop').querySelectorAll('button') : [], function (b) { return !b.disabled; }); }
+  // One of the box's buttons, or a double-click on the row. Pressed with a key, the focus goes back to the row (a question
+  // that opens takes it from there).
+  function pressPick(list, key, b, point) {
+    if (b.stays) { b.run(); return; }
+    cancel(); if (!point) focusRow(list, key);
+    rowAsks = {list: list, key: key, point: point};
+    try { b.run(); } finally { rowAsks = null; }
+  }
+  // After a redraw or a page change: a box whose row, button, Actor or page is gone closes itself, and so does a small box
+  // whose row moved (the voices' line counts arrive while the list is open) or whose text changed. A box with typed text
+  // goes only when the Actor or page changed.
+  function checkMousePop() {
+    if (!mousePop) return;
+    if (popContext() !== mousePop.ctx) { cancel(); return; }
+    var el = openerEl(mousePop.opener);
+    if (!el) { if (!mousePop.typed) cancel(); return; }
+    if (mousePop.step !== 1) return;
+    var say = LISTS[mousePop.list].box(mousePop.key);
+    if (!say || boxText(say) !== mousePop.sig || Math.abs(el.getBoundingClientRect().top - mousePop.top) > 3) { cancel(); return; }
+    (say.buttons || []).forEach(function (b, i) {
+      var go = b.live && byId(i ? 'race-pop-' + (i + 1) : 'race-pop-apply'); if (!go || go.lastChild.textContent === b.name) return;
+      go.lastChild.textContent = b.name; setTip(go, b.off || b.tip);
+    });
+  }
+  function withPopCheck(render) { return function () { var out = render.apply(this, arguments); checkMousePop(); return out; }; }
+  // A click anywhere else closes the popup, and still does what it normally does. A click within 0.4 s after a question
+  // opened (the second half of a double-click) does nothing at all. List rows handle their own clicks (the popup moves).
+  // A box with typed text stays open; its veil takes the click.
+  document.addEventListener('click', function (event) {
+    if (!mousePop || mousePop.typed || insideMousePop(event.target)) return;
+    if (mousePop.step === 2 && Date.now() - mousePop.at < 400) { event.preventDefault(); event.stopPropagation(); return; }
+    if (!rowOf(event.target)) cancel();
+  }, true);
+  // Scrolling moves the row or button away from the pointer: the popup closes. Redraws put the scroll position back, so
+  // its real place is compared, not the event.
+  document.addEventListener('scroll', function (event) {
+    if (!mousePop || mousePop.typed || insideMousePop(event.target)) return;
+    var el = openerEl(mousePop.opener);
+    if (!el || Math.abs(el.getBoundingClientRect().top - mousePop.top) > 3) cancel();
+  }, true);
+  window.addEventListener('resize', function () {
+    var p = typedBox || mousePop; if (!p) return;
+    if (!typedBox && !mousePop.typed) { cancel(); return; }
+    var el = openerEl(p.opener); if (el) p.area = anchorArea(el);
+    p.point = null; placeQuestion(p, typedBox ? byId(typedBox.id).querySelector('.dialog') : mousePopBox());
+  });
+  // A press on the veil of a box with a text field changes nothing, so it must not take the focus out of the field either.
+  ['confirmation', 'preset-dialog', 'rename-preset-dialog'].forEach(function (id) {
+    byId(id).addEventListener('mousedown', function (event) { if (event.target === byId(id) && byId(id).classList.contains('typed')) event.preventDefault(); });
+  });
+  // ---- keyboard (and later the pad, which sends the same moves) ----
+  // In a list Up / Down walk the rows, Enter (or Space) opens the box at the row with its first button focused, Enter again
+  // presses it. Left / Right move between the buttons of a box or question. A held Enter or Space never runs through.
+  //
+  // The frame around the focused control: WebKit (the game's web view) does not count a focus set by the page as
+  // :focus-visible after a mouse click, so the first arrow press moved the focus without showing it (user 2026-12-12: "it
+  // requires two key presses"). The page itself remembers what was used last: the class keys on <html>.
+  document.addEventListener('keydown', function () { document.documentElement.classList.add('keys'); }, true);
+  document.addEventListener('mousedown', function () { document.documentElement.classList.remove('keys'); }, true);
+  // The game's web view gets a key press and its character as two separate events: after a key press that already opened a
+  // box, the character (keypress) still clicked the button that has the focus now, so one Enter would open and press it.
+  // Browsers drop that keypress themselves.
+  // It also names Space 'Unidentified' (key code 32).
+  function isSpace(event) { return event.key === ' ' || event.keyCode === 32; }
+  // Enter or Space on a table row that opens something (Overview, Personality): as a click on it. A held key does it once.
+  function pressRow(event) { if (event.key !== 'Enter' && !isSpace(event)) return; event.preventDefault(); if (!event.repeat) this.onclick(); }
+  function typingIn(el) { return el.tagName === 'INPUT' && el.type !== 'checkbox'; }
+  var lastDown = null;
+  document.addEventListener('keydown', function (event) { lastDown = event; lastClick = null; }, true);
+  document.addEventListener('keypress', function (event) {
+    if (event.key !== 'Enter' && event.key !== ' ' && event.keyCode !== 13 && event.keyCode !== 32) return;
+    if (lastDown && (lastDown.defaultPrevented || lastDown.target !== event.target)) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+  function stepButtons(buttons, right) {
+    var i = buttons.indexOf(document.activeElement), next = i < 0 ? (right ? 0 : buttons.length - 1) : i + (right ? 1 : -1);
+    if (buttons[next]) buttons[next].focus();
+  }
+  document.addEventListener('keydown', function (event) {
+    lastPress.at = 0; // a click that follows comes from this key
+    if (hotkeyCapturing || navCapturing || event.defaultPrevented) return;
+    var k = isSpace(event) ? ' ' : event.key, row = rowOf(event.target), enter = k === 'Enter', side = k === 'ArrowLeft' || k === 'ArrowRight';
+    if ((enter || (k === ' ' && !typingIn(event.target))) && event.repeat && (mousePop || typedBox || row)) { event.preventDefault(); return; }
+    if (mousePop && mousePop.step === 2) {
+      if (!mousePop.typed && side) { event.preventDefault(); byId(k === 'ArrowLeft' ? 'apply' : 'cancel').focus(); }
+      return;
+    }
+    if (proposal || typedBox) return;
+    var inBox = mousePop && insideMousePop(event.target);
+    if (mousePop && side) { event.preventDefault(); stepButtons(popButtons(), k === 'ArrowRight'); return; }
+    if ((k === 'ArrowDown' || k === 'ArrowUp') && (row || mousePop)) {
+      event.preventDefault();
+      var list = row ? row.getAttribute('data-pick') : mousePop.list, from = row || rowEl(list, mousePop.key), rows = listRows(list), to = rows[rows.indexOf(from) + (k === 'ArrowDown' ? 1 : -1)];
+      if (!from || !to) return;
+      var key = to.getAttribute('data-key'), L = LISTS[list];
+      cancel(); if (!(L.direct && L.direct())) L.choose(key);
+      focusRow(list, key); showRow(rowEl(list, key));
+      return;
+    }
+    if (!enter && !(k === ' ' && row && rowFocus(row) === row)) return;
+    if (mousePop && !inBox && (!row || row.getAttribute('data-key') === mousePop.key)) { // opened with the mouse, now the keyboard
+      event.preventDefault(); if (popButtons()[0]) popButtons()[0].focus(); return;
+    }
+    if (!row) return;
+    event.preventDefault();
+    var l = row.getAttribute('data-pick'), id = row.getAttribute('data-key');
+    cancel();
+    if (LISTS[l].direct && LISTS[l].direct()) { LISTS[l].save(id); return; }
+    LISTS[l].choose(id); openPick(l, id, null);
+  });
+  // ==== end AT-MOUSE ====
   function button(label, disabled, callback) {
     var element = document.createElement('button');
     element.textContent = label; element.disabled = disabled; element.onclick = callback;
     return element;
   }
   function cancel() {
+    hideMousePop(); // AT-MOUSE: always first
     proposal = null; byId('confirmation').hidden = true; byId('validation').textContent = '';
   }
   function propose(verb, slot) {
     if (pending || !snapshot || snapshot.busy) return;
-    proposal = {verb: verb, slot: slot};
+    cancel(); proposal = {verb: verb, slot: slot};
     // 0.7.125 (C3): only rename, race, reset, revive, deploy and recall still ask here (voice, class, combat style and
     // follower have their own windows since 0.7.29-0.7.89; their dropdowns are gone).
     var row = snapshot.slots[slot], rename = verb === 'rename', race = verb === 'race', reset = verb === 'reset';
-    var revive = verb === 'revive';
+    var revive = verb === 'revive', home = String(row.state).toLowerCase() === 'backstage', state = behaviourSources(row), dead = !!(state && state.dead);
     if (race) proposal.race = racePicked || 'Nord';
-    byId('confirm-title').textContent = revive ? 'Revive ' + row.name + '?' : reset ? 'Reset ' + row.name + ' to default?' : race ? 'Change race: ' + row.name : rename ? 'Rename ' + row.name : verb === 'recall' ? 'Recall backstage?' : 'Deploy / move to player?';
+    byId('confirm-title').textContent = revive ? 'Revive ' + row.name + '?' : reset ? 'Reset ' + row.name + ' to default?' : race ? 'Change ' + row.name + ' to ' + raceLabelFull(proposal.race) + '?' : rename ? 'Rename ' + row.name : verb === 'recall' ? (home ? 'Send ' + row.name + ' back to its station?' : 'Recall ' + row.name + ' backstage?') : home ? 'Deploy ' + row.name + '?' : 'Move ' + row.name + ' to you?';
     byId('confirm-description').textContent =
-      revive ? 'Brings this NPC back to life where it fell (Skyrim’s Resurrect), then puts its Actor Builder survival and personality settings, class stats and look back.' : reset ? 'Puts this NPC back to its starting race, original face and original voice, restores its original name, removes every spell it was taught (spell-tome spells added in game), clears follower and marriage eligibility (relationship back to Acquaintance), puts its personality back to Actor Builder’s defaults and makes it essential again (other mods’ settings are left alone) and sends it back to its backstage station. Not available for your spouse. SkyrimNet memories and biography are NOT touched. Save first. A dead NPC is revived first (Skyrim’s Resurrect empties its inventory: take anything you want to keep) and brought to you if it is not nearby. Otherwise the NPC must be loaded nearby, outside combat, dialogue or following.' : race ? 'Changes this actor’s actual race to ' + raceNameOf(racePicked) + '. Save first. The NPC gets that race’s plain starter face (skin, eyes, hair). A vampire race also gives the NPC the vampire abilities: weakness to sunlight and fire, resistance to frost, and Vampiric Drain, which grows stronger with its level. Its eyes become the vampire eyes the game gives that race; its face and head stay its own. Picking a normal race again takes all of that away. Actor must be alive and loaded nearby, outside combat or dialogue.' : rename ? 'Change the actual NPC display name. SkyrimNet identity and voice settings are separate.' : 'Slot ' + (slot + 1) + ': ' + row.name;
+      revive ? 'Brings this NPC back to life where it fell (Skyrim’s Resurrect), then puts its Actor Builder survival and personality settings, class stats and look back.' : reset ? 'It also stops being a follower or marriage candidate (relationship back to Acquaintance), is essential again, and goes back to its backstage station. ' +
+        (state ? '' : 'A dead Actor is revived first, which deletes everything in its inventory. ') + 'If it is not nearby, it is brought to you first. It must be out of combat and dialogue, and not following you. Its SkyrimNet memories and biography are not touched.' : race ? raceQuestionText(pickedRace(proposal.race) || {name: raceNameOf(proposal.race)}, [row], false) : rename ? 'Change the actual NPC display name. SkyrimNet identity and voice settings are separate.' :
+      verb === 'recall' ? (home ? 'Seats ' + row.name + ' on its own backstage plinth again.' : 'Sends ' + row.name + ' back to its place in the backstage room.') :
+      home ? 'Brings ' + row.name + ' from the backstage room to where you stand.' : 'Brings ' + row.name + ' to you from where it is now. It does not go back there by itself.';
     // 0.7.128 (open item 75, menu side): said only once the engine side (no default outfit) is installed and says so.
     if ((revive || reset) && snapshot.noDefaultOutfit) byId('confirm-description').textContent += ' ' + row.name + ' comes back without clothes (Actors have no default outfit). Give them gear yourself.';
     // 0.7.25 (user 2026-11-08): red warnings. In-game test: Resurrect emptied the NPC's inventory.
     var danger = revive ? 'Reviving deletes ALL items in this NPC’s inventory. Take anything you want to keep from its body first.' :
-      reset ? 'Reset cannot be undone: race, face, name, voice, combat style, class, taught spells, follower settings, personality and survival all go back to Actor Builder’s defaults. Save first.' : '';
+      reset ? 'Reset cannot be undone: race, face, name, voice, combat style, class, taught spells, follower settings, personality and survival all go back to Actor Builder’s defaults. Save first.' + (dead ? ' ' + row.name + ' is dead: it is revived first, which deletes ALL items in its inventory.' : '') : '';
     byId('confirm-warning').textContent = danger; byId('confirm-warning').hidden = !danger;
     // 0.7.82 (user 2026-11-23): Reset gives Actor Builder's look back, not what NPA added (skin tone, overlays).
     byId('confirm-npa').textContent = reset && npaNoteFor(row) ? NPA_RESET_NOTE : ''; byId('confirm-npa').hidden = !(reset && npaNoteFor(row));
     var stays = STAYS_OPEN[verb], caution = stays === 'now' ? '' : stays === 'pending' ? CAUTION_PENDING : CAUTION_CLOSES;
     byId('confirm-caution').textContent = caution; byId('confirm-caution').hidden = !caution;
-    byId('apply').textContent = stays === 'now' ? 'Apply' : stays === 'pending' ? 'Apply when the menu closes' : 'Confirm & close menu';
+    byId('apply').textContent = stays === 'now' ? 'Apply' : stays === 'pending' ? 'Apply when the menu closes' : reset || revive ? 'Continue…' : 'Confirm & close menu'; // 1.1.0-test17: a second question follows, as in Group edit
     byId('apply').hidden = false; byId('cancel').textContent = 'Cancel';
     byId('name-label').hidden = !rename; byId('name').value = '';
     // 0.7.56 (user 2026-11-14): Keep current face switched off. 0.7.95 (user 2026-11-26: "Only for vampire swaps"): back,
@@ -2228,6 +2723,7 @@
     byId('validation').textContent = ''; byId('confirmation').hidden = false;
     // 0.7.125 (A17): every question starts on Cancel, so a stray Enter never confirms; Rename starts in its text box.
     if (rename) byId('name').focus(); else byId('cancel').focus();
+    questionAtMouse(rename);
   }
   // ---- 0.7.19 spells ----
 
@@ -2599,11 +3095,33 @@
   }
   // 0.7.90 "Unlearn all…" (user 2026-11-25): removes every spell the NPC learned in game, after a second question.
   // Single removespell commands through the same queue as teaching (the DLL's existing Remove; no controller change).
-  var spellUnlearnArmed = false;
+  // 1.1.0-test17: the normal question at the mouse (it was a Yes / No strip above the table).
   function unlearnable(row) { return knownSpells(row).filter(function (k) { return k[2]; }); }
+  // 1.1.0-test17 (user 2026-12-12): Actor Builder teaches from spell tomes, so a spell without one is gone for good.
+  function noTome(id) { return spellCatalog.length > 0 && !spellEntry(id); }
+  // The red line for a list of spells about to go: how many can't be taught again ('' = all can).
+  function noTomeNote(ids) {
+    var n = ids.filter(noTome).length;
+    if (!n) return '';
+    if (n === ids.length) return n === 1 ? 'Actor Builder cannot teach it again.' : 'Actor Builder cannot teach them again.';
+    return 'Actor Builder cannot teach ' + n + ' of the ' + ids.length + ' again.';
+  }
+  function askUnlearnAll() {
+    var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null, list = row ? unlearnable(row) : [], n = list.length;
+    if (!n || pending || runner || !row.canSpells) return;
+    var note = noTomeNote(list.map(function (k) { return k[0]; })), again = list.filter(function (k) { return !noTome(k[0]); }).length, stay = knownSpells(row).length - n;
+    groupConfirm('Remove all ' + n + ' taught spell' + (n === 1 ? '' : 's') + ' from ' + (row.name || 'this Actor') + '?',
+      (!again ? '' : 'There is no undo, but you can teach ' + (again === n ? (n === 1 ? 'it' : 'them') : 'the other' + (again === 1 ? '' : 's')) + ' again on Teach spells. ') +
+      (stay ? stay + ' spell' + (stay === 1 ? '' : 's') + ' from its own record or another mod stay' + (stay === 1 ? 's.' : '.') : ''),
+      note, function () { unlearnAll(); }, 'Yes, remove ' + n, '');
+  }
+  function removeSpell(id, name) {
+    var slot = spellSlot, who = snapshot.slots[slot].name || 'this Actor', run = function () { send('removespell', slot, id); };
+    if (!noTome(id)) { run(); return; }
+    groupConfirm('Remove ' + name + ' from ' + who + '?', 'It is not in the Teach spells list.', 'Actor Builder cannot teach ' + name + ' again.', run, 'Remove', '');
+  }
   function unlearnAll() {
     var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null;
-    spellUnlearnArmed = false;
     if (!row || pending || runner || !row.canSpells) { renderSpells(); return false; }
     var list = unlearnable(row), slot = spellSlot;
     if (!list.length) { renderSpells(); return false; }
@@ -2618,31 +3136,17 @@
     renderSpells();
     return true;
   }
-  function teachKey() { return tickedSpells(snapshot.slots[spellSlot]).length ? teachTicked() : teachOne(spellPicked); }
+  // Enter beside the list (not on a row: that opens its box): the ticked spells, else the box of the lit spell.
+  function teachKey() { if (tickedSpells(snapshot.slots[spellSlot]).length) teachTicked(); else if (spellPicked) openPick('spell', spellPicked, null); }
   function renderSpellPreview(row) {
     var target = byId('spell-preview'); target.textContent = '';
     var entry = spellEntry(spellPicked);
-    // 0.7.129 (item 83, Q-R2-2): the Teach button is the Spells picker's Apply button: in its own frame under the left
-    // buttons, "Teach:" over what it teaches (like Apply: on Class, Combat style, Race and Voice).
-    var slot = byId('apply-spells'); slot.textContent = '';
-    var teachButton = function (verb, name, off, onClick, tip) {
-      var b = button('', off, onClick); b.id = 'spell-preview-teach'; b.textContent = '';
-      var v = document.createElement('span'), w = document.createElement('span'); v.className = 'apply-verb'; w.className = 'apply-name';
-      v.textContent = verb; w.textContent = name; b.appendChild(v); b.appendChild(w); setTip(b, tip); slot.appendChild(b); return b;
-    };
-    // 0.7.90 (user 2026-11-25: two spells ticked, no row picked, no Teach button at all): the Teach button for the
-    // ticked spells shows whether or not a row is picked.
-    var teachTickedButton = function (list) {
-      var n = list.length + ' spell' + (list.length === 1 ? '' : 's');
-      return teachButton('Teach:', n, pending || !!runner || !row.canSpells, function () { teachTicked(); }, 'Teach the ' + n + ' ticked, one after another.');
-    };
+    var none = tickedSpells(row);
+    ticksButton(byId('apply-spells'), 'spell-preview-teach', 'Teach:', none.length, pending || !!runner || !row.canSpells, function () { teachTicked(); }, ' to ' + (row.name || 'this Actor'));
     if (!entry) {
       var p = document.createElement('p'); p.className = 'hint';
-      var none = tickedSpells(row);
       p.textContent = !spellCatalog.length ? 'No spell tomes found in this load order.' : none.length ? 'Click a spell to see what it does.' : 'Pick a spell to see what it does.';
       target.appendChild(p);
-      if (none.length) teachTickedButton(none);
-      else teachButton('Teach:', '(pick a spell)', true, function () {}, 'Pick a spell in the list (or tick several) first.');
       return;
     }
     var h = document.createElement('h3'); h.textContent = entry.name; target.appendChild(h);
@@ -2654,12 +3158,6 @@
     if (note) notes.push(note);
     if (entry.ai) notes.push('NPCs rarely or never cast this kind of spell in combat.');
     notes.forEach(function (n) { var e = document.createElement('p'); e.className = 'hint'; e.textContent = n; target.appendChild(e); });
-    // 0.7.88 (user 2026-11-24: ticked four rune spells, this button taught only the highlighted one; so since 0.7.79):
-    // with spells ticked this button teaches all of them, else the picked one.
-    var knows = knowsSpell(row, entry.id), ticked = tickedSpells(row);
-    if (ticked.length) { teachTickedButton(ticked); return; }
-    teachButton(knows ? 'Known:' : 'Teach:', entry.name, pending || !!runner || knows || !row.canSpells, function () { teachOne(entry.id); },
-      knows ? (row.name || 'This Actor') + ' already knows ' + entry.name + '.' : 'Teach ' + entry.name + ' to ' + (row.name || 'this Actor') + '. Double-clicking the spell does the same.');
   }
   // 0.7.131 (item 95): a known spell's School / Tier / Magicka cells. Spell tome spells use the catalog; any other spell
   // the DLL's own fields (school and tier of its costliest effect, since 0.7.131) and its cost for this Actor.
@@ -2703,18 +3201,9 @@
     setTip(byId('spells-teach'), pending || !row.canSpells ? 'Teaching is not possible right now.' : 'Pick spells to teach ' + (row.name || 'this Actor') + '.');
     byId('spells-teach').disabled = pending || !row.canSpells;
     var canUnlearn = unlearnable(row);
-    if (spellView !== 'known' || !canUnlearn.length || runner) spellUnlearnArmed = false;
     byId('spells-unlearn').hidden = spellView !== 'known';
     byId('spells-unlearn').disabled = pending || !!runner || !row.canSpells || !canUnlearn.length;
     setTip(byId('spells-unlearn'), canUnlearn.length ? 'Remove every spell ' + (row.name || 'this NPC') + ' learned in game' : 'No spells learned in game to remove');
-    byId('spells-unlearn-confirm').hidden = !spellUnlearnArmed;
-    if (spellUnlearnArmed) {
-      var stay = knownSpells(row).length - canUnlearn.length;
-      byId('spells-unlearn-text').textContent = 'Remove all ' + canUnlearn.length + ' spell' + (canUnlearn.length === 1 ? '' : 's') + ' from ' + (row.name || 'this NPC') + '? This can’t be undone.';
-      byId('spells-unlearn-stay').hidden = !stay;
-      byId('spells-unlearn-stay').textContent = stay ? stay + ' spell' + (stay === 1 ? '' : 's') + ' from its own record or another mod stay' + (stay === 1 ? 's' : '') + '.' : '';
-      byId('spells-unlearn-yes').disabled = pending || !row.canSpells;
-    }
     if (spellView === 'known') {
       // 0.7.131 (items 94, 95, user 0827: "separated into columns", and a click shows the spell's info top right like
       // Teach spells): Spell | School | Tier | Magicka | Remove (or where it comes from).
@@ -2730,8 +3219,9 @@
         cell(k[1]); cell(col.school); cell(col.tier); cell(col.cost);
         var act = cell('');
         if (k[2]) {
-          var rm = button('Remove', pending || !row.canSpells, function (event) { if (event) event.stopPropagation(); send('removespell', spellSlot, k[0]); });
-          setTip(rm, 'Remove ' + k[1] + ' from ' + (row.name || 'this Actor') + '.'); act.appendChild(rm);
+          var rm = button('Remove', pending || !row.canSpells, function (event) { if (event) event.stopPropagation(); removeSpell(k[0], k[1]); });
+          rm.id = 'spell-remove-' + k[0];
+          setTip(rm, 'Remove ' + k[1] + ' from ' + (row.name || 'this Actor') + (noTome(k[0]) ? ' (asks first: Actor Builder cannot teach it again).' : '.')); act.appendChild(rm);
         } else { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'from record / another mod'; act.appendChild(t); }
         setTip(tr, 'Click to see what ' + k[1] + ' does.');
         known.appendChild(tr);
@@ -2751,7 +3241,7 @@
       drawInParts(ul, 'spell-catalog', partKey, matches, function (s) {
         var c = costFor(s.id);
         var tag = (knowsSpell(row, s.id) ? 'Known · ' : '') + s.level + ' ' + s.school + ' · ' + (c !== undefined ? c : s.cost) + (s.conc ? ' magicka per second' : ' magicka');
-        var li = spellItem(s.name, tag, function () { spellPicked = s.id; spellListKey = ''; renderSpells(); }, s.id === spellPicked, s.plugin);
+        var li = spellItem(s.name, tag, null, s.id === spellPicked, s.plugin);
         var known = knowsSpell(row, s.id), box = document.createElement('input');
         // 0.7.90 (user 2026-11-25): a known spell's row is greyed but still clickable, to read its description.
         if (known) { li.className = (li.className ? li.className + ' ' : '') + 'known'; setTip(li, 'Already known'); }
@@ -2767,8 +3257,8 @@
           spellTickAnchor = s.id; spellListKey = ''; renderSpells();
         };
         li.insertBefore(box, li.firstChild);
-        li.querySelector('button.pick').ondblclick = function () { teachOne(s.id); };
-        setTip(li.querySelector('button.pick'), known ? 'Already known: click to read what it does.' : 'Click to see what it does; double-click to teach it.');
+        pickRow(li, 'spell', s.id, s.id === spellPicked);
+        setTip(li.querySelector('button.pick'), known ? 'Already known: click to read what it does.' : 'Click to see what it does and get a Teach button at the mouse; double-click to teach it.');
         return li;
       });
       if (!matches.length) { var empty = document.createElement('li'); empty.className = 'hint'; empty.textContent = spellCatalog.length ? 'No spell matches (check the search, filters and Hide plugins…).' : 'No spell tomes found in this load order.'; ul.appendChild(empty); }
@@ -2777,7 +3267,6 @@
     }
     renderSpellPreview(row);
     var ticked = tickedSpells(row);
-    // 0.7.89 (roadmap polish): one Teach button, in the details box ("Teach 3 spells" when spells are ticked).
     var tickedNow = spellsToHide().length, untickBtn = spellUntick(); // 0.7.131 (item 89): greyed, never hidden
     untickBtn.hidden = false;
     untickBtn.disabled = !tickedNow || !!runner;
@@ -2956,7 +3445,7 @@
   };
   function openSpells(slot) {
     if (!snapshot) return;
-    spellSlot = slot; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellTicks = {}; spellUnlearnArmed = false;
+    spellSlot = slot; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellTicks = {};
     byId('spells-feedback').textContent = '';
     showTab('spells');
   }
@@ -2991,7 +3480,7 @@
   }
   function openNpc(index) {
     if (pending) return;
-    selected = index; spellSlot = index; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellCosts = null; spellTicks = {}; spellUnlearnArmed = false;
+    selected = index; spellSlot = index; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellCosts = null; spellTicks = {};
     byId('spells-feedback').textContent = '';
     if (PAGE_TAB[screen] && embedded(screen)) leavePage(screen);
     if (!perksData || perksData.slot !== index) { perksData = null; perksPicked = ''; }
@@ -3076,14 +3565,14 @@
     };
     if (tab === 'stats') {
       group('NAME');
-      add('Rename', !row.canRename, function () { propose('rename', selected); }, 'Change ' + name + '\u2019s in-game name (applies when you close the menu).', 'Renaming is not possible right now (the Actor must be set up and not busy).');
+      add('Rename', !row.canRename, function () { propose('rename', selected); }, 'Change ' + name + '\u2019s in-game name (applies when you close the menu).', 'Renaming is not possible right now (the Actor must be set up and not busy).', 'npc-rename');
       group('LOCATION');
       var deployed = row.state.toLowerCase() === 'deployed';
       add(deployed ? 'Move to Player' : 'Deploy', !row.canDeploy, function () { propose('deploy', selected); },
-        deployed ? 'Bring ' + name + ' to where you stand (closes the menu).' : 'Send ' + name + ' out into the world, next to you (closes the menu).', dead ? DEAD_TIP : 'Not possible right now (the Actor must be set up and not busy).');
+        deployed ? 'Bring ' + name + ' to where you stand (closes the menu).' : 'Send ' + name + ' out into the world, next to you (closes the menu).', dead ? DEAD_TIP : 'Not possible right now (the Actor must be set up and not busy).', 'npc-deploy');
       var backstage = row.state.toLowerCase() === 'backstage';
       add(backstage ? 'Return to station' : 'Recall backstage', !row.canRecall, function () { propose('recall', selected); },
-        backstage ? 'Seat ' + name + ' on its own backstage plinth again (closes the menu).' : 'Send ' + name + ' back to the backstage room (closes the menu).', dead ? DEAD_TIP : 'Not possible right now.');
+        backstage ? 'Seat ' + name + ' on its own backstage plinth again (closes the menu).' : 'Send ' + name + ' back to the backstage room (closes the menu).', dead ? DEAD_TIP : 'Not possible right now.', 'npc-recall');
       group('PRESETS');
       add('Save NPC…', !row.canRename, openSaveDialog, 'Save ' + name + '\u2019s name, race, voice, class, style, spells and settings as a preset (no face).', 'Saving is not possible right now.', 'preset-save');
       add('Load NPC…', !row.canRace, openPresetPage, 'Load a saved preset onto ' + name + ' (closes the menu, like a race change).', dead ? DEAD_TIP : 'Loading is not possible right now (the Actor must be alive and loaded nearby).', 'preset-load');
@@ -3092,7 +3581,7 @@
       var revive = add('Revive…', !dead || !row.canBehaviour, function () { propose('revive', selected); },
         name + ' is dead: revive ' + name + ' here.', dead ? 'Not possible right now.' : 'Only for a dead Actor. ' + name + ' is alive.', 'npc-revive');
       if (dead && row.canBehaviour && !pending) revive.className = 'glow';
-      add('Reset to default…', !row.canReset, function () { propose('reset', selected); }, 'Put ' + name + ' back to the starting race, face, name, voice and settings (asks twice).', 'Reset is not possible right now (never for your spouse).');
+      add('Reset to default…', !row.canReset, function () { propose('reset', selected); }, 'Put ' + name + ' back to the starting race, face, name, voice and settings (asks twice).', 'Reset is not possible right now (never for your spouse).', 'npc-reset');
     } else if (tab === 'combat') {
       group('COMBAT');
       add('Class…', !row.canClass, function () { if (screen !== 'class') openTabPicker('combat', 'class'); }, 'How ' + name + '\u2019s skills, health, magicka and stamina grow with level; the table shows what ' + name + ' would have with each class now. Picking a class never changes the combat style (Pairs well with suggests one). A class grants no spells, perks or gear.', dead ? DEAD_TIP : 'Not possible right now (the Actor must be set up, alive and not busy).', 'npc-class', screen === 'class');
@@ -3139,7 +3628,7 @@
         tr.className += ' link'; tr.tabIndex = 0;
         setTip(tr, 'Open the ' + TAB_NAMES[tab] + ' tab' + (picker && picker !== 'survival' ? ' with the ' + {'class': 'Class', style: 'Combat style', race: 'Race', voice: 'Voice'}[picker] + ' table' : ''));
         tr.onclick = function () { if (pending) return; if (picker) tabPicker[tab] = picker; showTab(tab); };
-        tr.onkeydown = function (event) { if (event && (event.key === 'Enter' || event.key === ' ')) { if (event.preventDefault) event.preventDefault(); tr.onclick(); } };
+        tr.onkeydown = pressRow;
       }
       body.appendChild(tr);
     };
@@ -3200,7 +3689,7 @@
     // 0.7.28 (user 2026-11-08): every opening starts on the roster once Actor Builder is set up; the Overview stays
     // reachable (Enable, status, About) and is shown while setup is still needed.
     // 0.7.126: a new opening forgets the last Settings answer (the options request just below brings a fresh one).
-    if (changed) { hideTip(); optionsData = null; pending = false; selected = -1; classSlot = -1; classData = null; classGroup = null; styleSlot = -1; styleData = null; styleGroup = null; runner = null; groupMode = false; byId('group-progress').textContent = ''; ['spells-progress', 'spells-feedback', 'fp-progress'].forEach(function (id) { byId(id).textContent = ''; }); /* 0.7.131 (item 93): no stale "Working N / M" after a reopen */ cancel(); closeBehaviourEdit(); closeSpells(); spellCosts = null; screen = 'roster'; pageSession = ''; }
+    if (changed) { hideTip(); optionsData = null; pending = false; selected = -1; classSlot = -1; classData = null; classGroup = null; styleSlot = -1; styleData = null; styleGroup = null; runner = null; groupMode = false; byId('group-progress').textContent = ''; ['spells-progress', 'spells-feedback', 'fp-progress'].forEach(function (id) { byId(id).textContent = ''; }); /* 0.7.131 (item 93): no stale "Working N / M" after a reopen */ cancel(); closeSaveDialog(); closeRenameDialog(); /* 1.1.0-test18: a hotkey close left them open */ closeBehaviourEdit(); closeSpells(); spellCosts = null; screen = 'roster'; pageSession = ''; }
     snapshot = next;
     // 0.7.125 (decisions 12, 13): every opening asks for the options (page settings and QSNO's colour preset).
     if (changed && typeof window.npcbCommand === 'function') window.npcbCommand(envelope('options', -1, ''));
@@ -3261,7 +3750,7 @@
     setTip(byId('nav-copy'), next.copyTarget ? 'Copy ' + next.copyTarget.name + ' into the preset list.' : 'Greyed: look at an NPC (crosshair on it) just before opening the menu, then Copy NPC can read it.');
     byId('copy-hint').hidden = !!next.copyTarget;
     if (copyAwaiting && typeof next.commandCount === 'number' && next.commandCount >= copyAwaiting && next.result) { copyAwaiting = 0; byId('copy-feedback').textContent = next.result; }
-    if (presetAwaiting && typeof next.commandCount === 'number' && next.commandCount >= presetAwaiting && next.result) { presetAwaiting = 0; byId('preset-feedback').textContent = next.result; }
+    if (presetAwaiting && typeof next.commandCount === 'number' && next.commandCount >= presetAwaiting && next.result) { presetAwaiting = 0; presetSays(next.result); if (!isRefusal(next.result)) presetPicked = presetThen; if (screen === 'presets') renderPresetPage(); }
     if (screen === 'copy') renderCopyPage();
     if (screen === 'log' && String(next.logSequence || '') !== logRequested) requestLog();
     // Group edit panels hold the player's picks: redraw them only on a tab switch or when a batch ends, never on a poll.
@@ -3320,27 +3809,28 @@
     byId('ps-validation').hidden = true;
     byId('preset-dialog').hidden = false;
     send('presets', -1);
-    checkPresetName(); byId('ps-name').focus();
+    checkPresetName(); byId('ps-name').focus(); dialogAtMouse('preset-dialog');
   }
-  function closeSaveDialog() { byId('preset-dialog').hidden = true; presetSlot = -1; }
+  function closeSaveDialog(focusBack) { dialogClosed('preset-dialog', focusBack); presetSlot = -1; }
   function checkPresetName() {
     if (byId('preset-dialog').hidden) return;
     var name = byId('ps-name').value, existing = name ? presetById(presetId(name)) : null;
     byId('ps-exists').hidden = !existing;
     byId('ps-exists').textContent = existing ? 'A preset named "' + existing.name + '" (' + existing.npcName + ', saved ' + existing.saved + ') already exists: saving replaces it.' : '';
     byId('ps-save').textContent = existing ? 'Replace when the menu closes' : 'Save when the menu closes';
+    refitTyped();
   }
   function savePreset() {
     var name = byId('ps-name').value, slot = presetSlot;
     if (!validName(name)) {
       byId('ps-validation').textContent = 'Enter a non-blank name of at most 64 UTF-8 bytes, without control characters.';
-      byId('ps-validation').hidden = false; return;
+      byId('ps-validation').hidden = false; refitTyped(); return;
     }
     closeSaveDialog(); send('savepreset', slot, name);
   }
   function openPresetPage() {
     if (pending || !snapshot || selected < 0) return;
-    presetPicked = ''; byId('preset-feedback').textContent = '';
+    presetPicked = ''; presetSays('');
     showScreen('presets'); renderPresetPage(); send('presets', -1);
   }
   // 0.7.59 (user 2026-11-14): newest saved NPC first by default; every column sorts (click again to reverse).
@@ -3374,20 +3864,16 @@
     } else {
       list.forEach(function (p) {
         var fits = (p.sex === 'Female') === female, tr = document.createElement('tr');
-        tr.className = !fits ? 'disabled' : p.id === presetPicked ? 'selected' : '';
-        if (!fits) setTip(tr, 'A ' + p.sex.toLowerCase() + ' NPC: cannot be loaded onto ' + (row.name || 'this NPC') + '.');
+        tr.className = (fits ? '' : 'disabled ') + (p.id === presetPicked ? 'selected' : '');
+        pickRow(tr, 'preset', p.id, p.id === presetPicked);
+        setTip(tr, fits ? 'Click for Load, Rename and Delete at the mouse; double-click to load it (asks first).' : 'A ' + p.sex.toLowerCase() + ' NPC: cannot be loaded onto ' + (row.name || 'this NPC') + '. Click to rename or delete it.');
         [p.name, p.npcName, p.sex, raceLabel(p.race), classLabel(p['class']), combatStyleLabel(p.style), voiceLabel(p.voice), String(p.spells), p.saved, p.source || ''].forEach(function (text) {
           var td = document.createElement('td'); td.textContent = text; tr.appendChild(td);
         });
-        tr.onclick = function () { if (!fits) return; presetPicked = p.id; renderPresetPage(); };
         body.appendChild(tr);
       });
     }
     var picked = presetPicked ? presetById(presetPicked) : null;
-    byId('preset-apply').textContent = picked ? 'Load "' + picked.name + '" onto ' + (row.name || 'this NPC') + '…' : 'Load onto NPC…';
-    byId('preset-apply').disabled = pending || !picked || !row.canRace || (picked.sex === 'Female') !== female;
-    byId('preset-delete').disabled = pending || !picked;
-    byId('preset-rename').disabled = pending || !picked;
     // 0.7.56: presets no longer carry faces; one saved with a face by an older version says that face is not used.
     var oldFace = !!picked && (picked.face === 'file' || picked.face === 'starter');
     byId('preset-face-note').hidden = !oldFace;
@@ -3397,25 +3883,35 @@
   var RACE_LABELS = {Argonian: 'Argonian', ArgonianVampire: 'Argonian vampire', Breton: 'Breton', BretonVampire: 'Breton vampire', DarkElf: 'Dark Elf',
     DarkElfVampire: 'Dark Elf vampire', HighElf: 'High Elf', HighElfVampire: 'High Elf vampire', Imperial: 'Imperial', ImperialVampire: 'Imperial vampire',
     Khajiit: 'Khajiit', KhajiitVampire: 'Khajiit vampire', Nord: 'Nord', NordVampire: 'Nord vampire', Orc: 'Orc', OrcVampire: 'Orc vampire',
-    Redguard: 'Redguard', RedguardVampire: 'Redguard vampire', WoodElf: 'Wood Elf', WoodElfVampire: 'Wood Elf vampire'};
+    Redguard: 'Redguard', RedguardVampire: 'Redguard vampire', WoodElf: 'Wood Elf', WoodElfVampire: 'Wood Elf vampire',
+    NordChild: 'Nord Child', ImperialChild: 'Imperial Child', RedguardChild: 'Redguard Child', BretonChild: 'Breton Child'}; // 1.0.1-test7
   function raceLabel(key) { return Object.prototype.hasOwnProperty.call(RACE_LABELS, key) ? RACE_LABELS[key] : String(key || ''); }
   function loadPreset() {
     var picked = presetPicked ? presetById(presetPicked) : null, slot = selected;
     if (!picked || slot < 0) return;
     var row = snapshot.slots[slot], who = row.name || 'this NPC';
     groupConfirm('Load "' + picked.name + '" onto ' + who + '?',
-      who + ' gets the preset’s name (' + picked.npcName + '), race and ' + (picked.face === 'none' ? 'a face (kept if the race matches, else the race’s starter face)' : 'face') + ', voice, class, combat style, taught spells (its current taught spells are removed), behaviour and follower & relationship settings. Its inventory is not touched. The NPC must be alive and loaded nearby, outside combat or dialogue.',
+      who + ' gets the preset’s name (' + picked.npcName + '), race, voice, class, combat style, taught spells, behaviour and follower & relationship settings. The spells it was taught before are removed. It keeps its face if the race already matches, otherwise it gets that race’s plain starter face. Its inventory is not touched. It must be alive and nearby, out of combat and dialogue.',
       'This replaces ' + who + '’s current setup and cannot be undone (except with Reset, which goes back to Actor Builder’s defaults). Save first; save this NPC as a preset first if you want to keep it.',
       function () {
         groupConfirm('ARE YOU SURE?', 'Last check: load "' + picked.name + '" onto ' + who + '.',
           'Everything listed before is replaced on ' + who + '. There is no undo.', function () { send('loadpreset', slot, picked.id); }, 'Yes, load it');
       }, 'Continue…');
   }
+  // 1.1.0-test18 (item 131: a delete that failed looked like one that worked): Delete and Rename wait for the game's answer.
+  // Only a success moves the lit row on; a refusal shows red above the list and the preset stays lit.
+  var presetThen = '';
+  function presetSays(text) { var p = byId('preset-feedback'); p.textContent = text; p.className = isRefusal(text) ? 'danger' : ''; }
+  function presetCommand(verb, text, then) {
+    var awaiting = (Number(snapshot.commandCount) || 0) + 1;
+    if (!send(verb, -1, text)) return;
+    presetAwaiting = awaiting; presetThen = then; presetSays('Working…');
+  }
   function deletePreset() {
     var picked = presetPicked ? presetById(presetPicked) : null;
     if (!picked) return;
     groupConfirm('Delete preset "' + picked.name + '"?', 'Removes it from this list for every save. NPCs that used it keep their look.',
-      '', function () { presetPicked = ''; send('deletepreset', -1, picked.id); }, 'Delete preset',
+      '', function () { presetCommand('deletepreset', picked.id, ''); }, 'Delete preset',
       'Nothing is erased: the preset folder moves to SKSE/Plugins/NPCB/Presets/.deleted, where you can move it back.');
   }
   // 0.7.43 Rename preset (user design 2026-11-09): auto names pile up. Files only; the menu stays open.
@@ -3428,25 +3924,22 @@
     byId('rp-name').value = picked.name;
     byId('rp-validation').hidden = true;
     byId('rename-preset-dialog').hidden = false;
-    byId('rp-name').focus();
+    byId('rp-name').focus(); dialogAtMouse('rename-preset-dialog');
   }
-  function closeRenameDialog() { byId('rename-preset-dialog').hidden = true; renameId = ''; }
+  function closeRenameDialog(focusBack) { dialogClosed('rename-preset-dialog', focusBack); renameId = ''; }
   function renamePreset() {
     var name = byId('rp-name').value, id = renameId;
     if (!validName(name)) {
       byId('rp-validation').textContent = 'Enter a non-blank name of at most 64 UTF-8 bytes, without control characters.';
-      byId('rp-validation').hidden = false; return;
+      byId('rp-validation').hidden = false; refitTyped(); return;
     }
     var existing = presetById(presetId(name));
     if (existing && existing.id.toLowerCase() !== String(id).toLowerCase()) {
       byId('rp-validation').textContent = 'A preset named "' + existing.name + '" already exists. Pick another name.';
-      byId('rp-validation').hidden = false; return;
+      byId('rp-validation').hidden = false; refitTyped(); return;
     }
     closeRenameDialog();
-    presetPicked = presetId(name);
-    presetAwaiting = (Number(snapshot.commandCount) || 0) + 1;
-    byId('preset-feedback').textContent = 'Working…';
-    send('renamepreset', -1, id + '|' + name);
+    presetCommand('renamepreset', id + '|' + name, presetId(name));
   }
   var presetAwaiting = 0;
 
@@ -3692,6 +4185,7 @@
     return hit;
   }
   function considerTip(event) {
+    if (mousePopOpen() && !insideMousePop(event.target)) { hideTip(); return; } // AT-MOUSE: no tip over the popup
     var el = greyedUnder(event.target, event.clientX, event.clientY) || tipTarget(event.target);
     if (el === tipFor) return;
     hideTip();
@@ -3746,7 +4240,8 @@
       bar.className = 'more-below' + (modal ? ' in-modal' : '');
       bar.hidden = false; bar.scroller = el;
       bar.style.left = (r.left + el.clientLeft) + 'px'; bar.style.width = el.clientWidth + 'px';
-      bar.style.top = (r.top + el.clientTop + el.clientHeight - bar.offsetHeight) + 'px';
+      var keep = el.parentNode.classList.contains('at-mouse') ? el.querySelector('.toolbar').offsetHeight : 0; // AT-MOUSE: above its buttons
+      bar.style.top = (r.top + el.clientTop + el.clientHeight - bar.offsetHeight - keep) + 'px';
     });
     for (var i = used; i < moreBars.length; i++) { moreBars[i].hidden = true; moreBars[i].scroller = null; }
   }
@@ -3970,25 +4465,25 @@
       }
     };
   }
-  renderRacePage = keepScroll(renderRacePage); renderClassPage = keepScroll(renderClassPage); renderVoicePage = keepScroll(renderVoicePage);
-  renderStylePage = keepScroll(renderStylePage); renderGroup = keepScroll(renderGroup); renderGroupEdit = keepScroll(renderGroupEdit);
-  renderHiddenSpells = keepScroll(renderHiddenSpells); renderPerks = keepScroll(renderPerks); renderPresetPage = keepScroll(renderPresetPage);
-  renderCopyPage = keepScroll(renderCopyPage); renderSpells = keepScroll(renderSpells); renderDetails = keepScroll(renderDetails);
+  // AT-MOUSE: the check for an open box runs last, after the scroll position and the focused row are back.
+  var keepList = function (render) { return withPopCheck(keepRowFocus(keepScroll(render))); };
+  renderRacePage = keepList(renderRacePage); renderClassPage = keepList(renderClassPage); renderVoicePage = keepList(renderVoicePage);
+  renderStylePage = keepList(renderStylePage); renderFollowerPage = keepList(renderFollowerPage); renderGroup = keepScroll(renderGroup); renderGroupEdit = keepList(renderGroupEdit);
+  renderHiddenSpells = keepScroll(renderHiddenSpells); renderPerks = keepScroll(renderPerks); renderPresetPage = keepList(renderPresetPage);
+  renderCopyPage = keepScroll(renderCopyPage); renderSpells = keepList(renderSpells); renderDetails = withPopCheck(keepScroll(renderDetails));
   byId('spells-teach').onclick = function () { spellView = 'teach'; buildNpcSpellFilters(); spellListKey = ''; renderSpells(); paintNpcTabs(); byId('spell-search').focus(); };
   byId('spells-back').onclick = function () { spellView = 'known'; renderSpells(); paintNpcTabs(); };
-  byId('spells-unlearn').onclick = function () { spellUnlearnArmed = true; renderSpells(); byId('spells-unlearn-no').focus(); };
-  byId('spells-unlearn-yes').onclick = function () { unlearnAll(); };
-  byId('spells-unlearn-no').onclick = function () { spellUnlearnArmed = false; renderSpells(); byId('spells-unlearn').focus(); };
+  byId('spells-unlearn').onclick = askUnlearnAll;
   byId('spell-hide-one').onclick = function () { hideTicked(); };
   // 0.7.131 (item 88, user 0827): the right button never opens a context menu (it steps cycle buttons back).
   document.addEventListener('contextmenu', function (event) { if (event && event.preventDefault) event.preventDefault(); });
   spellUntick().onclick = function () { spellTicks = {}; spellListKey = ''; renderSpells(); };
-  // Enter on the Teach spells list: the ticked spells, else the picked one (not while typing in a box or a window is open).
+  // Enter on Teach spells, not on a row or button: see teachKey (not while typing in a box or a window is open).
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter' || event.repeat || byId('spells').hidden || spellView !== 'teach' || screen !== 'npc' || !snapshot || spellSlot < 0 || anyDialogOpen() || proposal || behaviourEdit) return;
+    if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || mousePop || byId('spells').hidden || spellView !== 'teach' || screen !== 'npc' || !snapshot || spellSlot < 0 || anyDialogOpen() || proposal || behaviourEdit) return;
     var t = event.target, tag = t && t.tagName ? t.tagName.toLowerCase() : '';
     if (tag === 'textarea' || tag === 'select' || (tag === 'input' && t.type !== 'checkbox')) return;
-    if (tag === 'button' && !(t.classList && t.classList.contains('pick'))) return; // other buttons keep their own Enter
+    if (tag === 'button') return; // buttons keep their own Enter; a spell's name opens its box
     event.preventDefault();
     teachKey();
   });
@@ -4055,25 +4550,21 @@
   Array.prototype.forEach.call(byId('perks-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var col = b.getAttribute('data-sort'); perksSort = {col: col, dir: perksSort.col === col ? -perksSort.dir : 1}; renderPerks(); };
   });
-  byId('bd-apply').onclick = applyBehaviourEdit;
   byId('bd-close').onclick = closeBehaviourEdit;
   byId('ps-save').onclick = savePreset;
-  byId('ps-cancel').onclick = closeSaveDialog;
+  byId('ps-cancel').onclick = function (event) { closeSaveDialog(!clickPoint(event)); };
   byId('ps-name').oninput = checkPresetName;
-  byId('ps-name').onkeydown = function (event) { if (event && event.key === 'Enter') savePreset(); };
+  byId('ps-name').onkeydown = function (event) { if (event && event.key === 'Enter' && !event.repeat) savePreset(); }; // not a held Enter: it may be the one that opened the box
   // 0.7.78 (user 2026-11-22): Enter in the Rename box saves and closes it, like the Save button.
   byId('name').onkeydown = function (event) {
     if (!event || !(event.key === 'Enter' || event.keyCode === 13) || !proposal || proposal.verb !== 'rename') return;
     if (event.preventDefault) event.preventDefault();
-    byId('apply').onclick();
+    if (!event.repeat) byId('apply').onclick();
   };
   byId('preset-back').onclick = function () { if (!pending) { showScreen('npc'); renderDetails(); showTab(npcTab); } };
-  byId('preset-apply').onclick = loadPreset;
-  byId('preset-delete').onclick = deletePreset;
-  byId('preset-rename').onclick = openRenameDialog;
   byId('rp-save').onclick = renamePreset;
-  byId('rp-cancel').onclick = closeRenameDialog;
-  byId('rp-name').onkeydown = function (event) { if (event && event.key === 'Enter') renamePreset(); };
+  byId('rp-cancel').onclick = function (event) { closeRenameDialog(!clickPoint(event)); };
+  byId('rp-name').onkeydown = function (event) { if (event && event.key === 'Enter' && !event.repeat) renamePreset(); };
   byId('nav-copy').onclick = openCopyPage;
   byId('copy-capture').onclick = captureNpc;
   byId('copy-refresh').onclick = function () { if (!pending && copyRef) { copyInfo = null; renderCopyPage(); send('copyinfo', -1, copyRef); } };
@@ -4121,28 +4612,19 @@
   Array.prototype.forEach.call(byId('preset-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var col = b.getAttribute('data-sort'); presetSort = {col: col, dir: presetSort.col === col ? -presetSort.dir : (col === 'saved' || col === 'spells' ? -1 : 1)}; renderPresetPage(); };
   });
-  byId('race-apply').onclick = function () {
-    if (raceSlot < 0 || !racePicked || byId('race-apply').disabled) return;
-    if (raceGroup) applyGroupRace(); else propose('race', raceSlot);
-  };
   Array.prototype.forEach.call(byId('race-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var col = b.getAttribute('data-sort'); raceSort = {col: col, dir: raceSort.col === col ? -raceSort.dir : (col === 'name' ? 1 : -1)}; renderRacePage(); };
   });
   byId('style-back').onclick = function () { if (!pending) closeStylePage(); };
   byId('follower-back').onclick = function () { if (!pending && !runner) closeFollowerPage(); }; // 0.7.89
   byId('voice-back').onclick = function () { if (!pending) closeVoicePage(); };
-  byId('voice-apply').onclick = function () { if (voiceGroup) { if (!byId('voice-apply').disabled) applyGroupVoice(); return; } if (voiceSlot >= 0 && voicePicked && !byId('voice-apply').disabled) { byId('voice-feedback').textContent = 'Working…'; voiceAwaiting = send('voice', voiceSlot, voicePicked); renderVoicePage(); } };
-  byId('voice-play').onclick = function () { if (voiceSlot >= 0 && voicePicked) { voiceSample = 'Loading a line…'; send('voiceplay', voiceSlot, voicePicked); renderVoicePage(); } };
-  byId('voice-stop').onclick = function () { send('voicestop', -1); voiceSample = null; renderVoicePage(); };
   byId('voice-search').oninput = function () { voiceQuery = byId('voice-search').value; renderVoicePage(); };
   Array.prototype.forEach.call(byId('voice-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var c = b.getAttribute('data-sort'); voiceSort = voiceSort.col === c ? {col: c, dir: -voiceSort.dir} : {col: c, dir: c === 'lines' ? -1 : 1}; renderVoicePage(); };
   });
-  byId('style-apply').onclick = function () { if (styleGroup) { if (!byId('style-apply').disabled) applyGroupStyle(); return; } if (styleSlot >= 0 && stylePicked && !byId('style-apply').disabled) { byId('style-feedback').textContent = 'Working…'; styleAwaiting = send('combatstyle', styleSlot, stylePicked); renderStylePage(); } };
   Array.prototype.forEach.call(byId('style-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var col = b.getAttribute('data-sort'); styleSort = {col: col, dir: styleSort.col === col ? -styleSort.dir : (col === 'name' || col === 'pair' ? 1 : -1)}; renderStylePage(); };
   });
-  byId('class-apply').onclick = function () { if (classGroup) { if (!byId('class-apply').disabled) applyGroupClass(); return; } if (classSlot >= 0 && classPicked && !byId('class-apply').disabled) { byId('class-feedback').textContent = 'Working…'; classAwaiting = send('class', classSlot, classPicked); renderClassPage(); } };
   Array.prototype.forEach.call(byId('class-table').querySelectorAll('th button'), function (b) {
     b.onclick = function () { var col = b.getAttribute('data-sort'); classSort = {col: col, dir: classSort.col === col ? -classSort.dir : (col === 'name' || col === 'pair' ? 1 : -1)}; renderClassPage(); };
   });
@@ -4183,7 +4665,10 @@
   byId('opt-open-logs').onclick = function () { send('openfolder', -1, 'logs'); };
   byId('opt-github').onclick = function () { send('openfolder', -1, 'github'); }; // 0.7.121
   byId('close').onclick = function () { cancel(); send('close', -1); };
-  byId('cancel').onclick = cancel;
+  byId('cancel').onclick = function (event) {
+    var opener = mousePop && !clickPoint(event) ? mousePop.opener : null; // AT-MOUSE: pressed with a key, the focus goes back
+    cancel(); focusOpener(opener);
+  };
   byId('apply').onclick = function () {
     if (!proposal) return;
     if (proposal.group) { var run = proposal.run; cancel(); run(); return; }
@@ -4203,7 +4688,7 @@
     var raceKey = proposal.race || 'Nord';
     var text = proposal.verb === 'race' ? raceKey + (byId('keep').checked && !byId('keep').disabled ? '+keep' : '') + raceFaceFlag(raceKey) : proposal.verb === 'rename' ? byId('name').value : '';
     if (proposal.verb === 'rename' && !validName(text)) {
-      byId('validation').textContent = 'Enter a non-blank name of at most 64 UTF-8 bytes, without control characters.'; return;
+      byId('validation').textContent = 'Enter a non-blank name of at most 64 UTF-8 bytes, without control characters.'; refitTyped(); return;
     }
     var confirmed = proposal; cancel(); send(confirmed.verb, confirmed.slot, text);
   };
@@ -4217,6 +4702,7 @@
     // The DLL also reports Esc: the Esc that cancelled waiting for a key must not also leave the page.
     if (navCapturing || now - navCancelledAt < 600) { navCapturing = ''; navCancelledAt = navEndedAt = now; renderOptions(); return; }
     hideTip();
+    if (mousePopOpen()) { var opener = mousePop.opener; cancel(); focusOpener(opener); return; } // AT-MOUSE: the popup closes first, its button or row gets the focus
     // 0.7.125 (A10): Esc in a search box that has text clears it first.
     var active = document.activeElement;
     if (active && active.tagName && active.tagName.toLowerCase() === 'input' && /-search$/.test(active.id || '') && active.value && !anyDialogOpen()) {
@@ -4224,7 +4710,7 @@
     }
     // 0.7.125 (A8): one level per Esc. An open pop-up closes first; a window opened from the actor page goes back to it;
     // Teach spells goes back to Known spells; the actor page and the other top tabs go to the Roster; the Roster closes.
-    if (behaviourEdit) closeBehaviourEdit(); else if (spellUnlearnArmed && screen === 'npc' && !byId('spells').hidden) { spellUnlearnArmed = false; renderSpells(); } else if (!byId('hidden-spells-dialog').hidden) { if (hiddenConfirmAll) { hiddenConfirmAll = false; renderHiddenSpells(); } else closeHiddenSpells(); } else if (!byId('perks-hide-dialog').hidden) closeHideDialog(); else if (!byId('preset-dialog').hidden) closeSaveDialog(); else if (!byId('rename-preset-dialog').hidden) closeRenameDialog(); else if (proposal) cancel();
+    if (behaviourEdit) closeBehaviourEdit(); else if (!byId('hidden-spells-dialog').hidden) { if (hiddenConfirmAll) { hiddenConfirmAll = false; renderHiddenSpells(); } else closeHiddenSpells(); } else if (!byId('perks-hide-dialog').hidden) closeHideDialog(); else if (!byId('preset-dialog').hidden) closeSaveDialog(true); else if (!byId('rename-preset-dialog').hidden) closeRenameDialog(true); else if (proposal) cancel();
     else if (groupMode) leaveGroupEdit(); // 0.7.131: Group edit (a tab or one of its pickers) goes back to the selection
     else if (screen === 'npc' && spellView === 'teach' && !byId('spells').hidden) byId('spells-back').onclick();
     else if (screen === 'presets') byId('preset-back').onclick(); else if (screen === 'class') byId('class-back').onclick(); else if (screen === 'race') byId('race-back').onclick(); else if (screen === 'style') byId('style-back').onclick(); else if (screen === 'voice') byId('voice-back').onclick(); else if (screen === 'follower') { if (embedded('follower')) byId('npc-back').onclick(); else byId('follower-back').onclick(); } else if (screen === 'npc') byId('npc-back').onclick();
@@ -4273,15 +4759,14 @@
     'nav-group': 'Tick several Actors and change them together.', 'group-mode-off': 'Leave Group edit (the ticks stay).',
     'group-all': 'Tick all 20 Actors.', 'group-none': 'Untick every Actor.', 'group-clear': 'Empty the Results list.',
     'npc-back': 'Back to the Roster (Esc).',
-    'spells-unlearn-yes': 'Remove them now.', 'spells-unlearn-no': 'Keep the spells.',
     'spell-hide-one': 'Hide this spell from every spell list (nothing changes on any Actor).', 'spell-hidden-list': 'The spells you hid; unhide them here.',
     'spell-untick': 'Untick every ticked spell.',
     'perks-f-all': 'Show everything.', 'perks-f-perk': 'Show only perks.', 'perks-f-spell': 'Show only abilities and powers.',
     'perks-f-effect': 'Show only the effects running now.', 'perks-f-rule': 'Show only what Requiem\u2019s rules give.',
     'perks-hide': 'Pick plugins whose perks and effects are left out of this list.', 'perks-refresh': 'Read the perks and effects from the game again.',
-    'class-back': 'Back (Esc).', 'class-apply': 'Give the picked class.', 'race-back': 'Back (Esc).', 'race-apply': 'Change to the picked race (asks first; closes the menu).',
-    'style-back': 'Back (Esc).', 'style-apply': 'Give the picked combat style.', 'voice-back': 'Back (Esc).', 'voice-apply': 'Give the picked voice.',
-    'voice-play': 'Play a short line of the picked voice.', 'voice-stop': 'Stop the sample.', 'follower-back': 'Back (Esc).',
+    'class-back': 'Back (Esc).', 'race-back': 'Back (Esc).',
+    'style-back': 'Back (Esc).', 'voice-back': 'Back (Esc).',
+    'follower-back': 'Back (Esc).',
     'follower-recruit': 'Ask this Actor to follow you.', 'follower-wait': 'Tell this follower to wait here.', 'follower-follow': 'Tell this follower to follow you again.',
     'follower-dismiss': 'Part ways with this follower.', 'fp-follower': 'Whether this Actor can be recruited as a follower.', 'fp-marriage': 'Whether this Actor can be married.',
     'copy-capture': 'Save the NPC you looked at as a preset.', 'copy-refresh': 'Read the NPC again.',
@@ -4293,12 +4778,11 @@
     'opt-show-ck': 'Show the raw Creation Kit values in the combat style box.', 'opt-report': 'Collect the logs into one zip for a bug report.',
     'opt-github': 'Open the GitHub issue page.', 'opt-open-reports': 'Open the folder with your bug reports.', 'opt-open-logs': 'Open the folder with the logs.',
     'opt-uninstall': 'Steps to remove Actor Builder from a save.', 'opt-detailed': 'Write more detail into NPCBMenu.log.',
-    'preset-back': 'Back to the Actor (Esc).', 'preset-apply': 'Load the picked preset onto this Actor (asks first).', 'preset-rename': 'Rename the picked preset.',
-    'preset-delete': 'Delete the picked preset (asks first).',
+    'preset-back': 'Back to the Actor (Esc).',
     'apply': 'Do it.', 'cancel': 'Change nothing.', 'ps-save': 'Save the preset when the menu closes.', 'ps-cancel': 'Save nothing.',
     'hs-unhide': 'Put the picked spell back in the lists.', 'hs-all': 'Put every hidden spell back.', 'hs-close': 'Close.', 'hs-yes': 'Unhide them all.', 'hs-no': 'Keep them hidden.',
     'ph-all': 'Show every plugin.', 'ph-none': 'Hide every plugin.', 'ph-close': 'Close.', 'rp-save': 'Rename it.', 'rp-cancel': 'Change nothing.',
-    'bd-apply': 'Apply the picked choice.', 'bd-close': 'Close without changing anything.'
+    'bd-close': 'Close without changing anything.'
   };
   Object.keys(STATIC_TIPS).forEach(function (id) { var el = byId(id); if (el && !el.getAttribute('data-tip')) setTip(el, STATIC_TIPS[id]); });
   Array.prototype.forEach.call(document.querySelectorAll('th button[data-sort]'), function (b) { setTip(b, 'Sort by ' + b.textContent.trim() + ' (click again to reverse).'); });
@@ -4315,7 +4799,7 @@
   var workingSince = 0, workingForced = false, workingText = '';
   var WORKING_TEXT = {'class': 'Changing the class', combatstyle: 'Changing the combat style', voice: 'Changing the voice', teachspell: 'Teaching spells',
     removespell: 'Removing spells', personality: 'Changing the personality', survival: 'Saving survival', social: 'Saving follower settings',
-    follower: 'Passing the order on', rename: 'Saving the new name', vampireface: 'Saving the vampire face', savepreset: 'Saving the preset',
+    follower: 'Passing the order on', childfight: 'Saving Child can fight', rename: 'Saving the new name', vampireface: 'Saving the vampire face', savepreset: 'Saving the preset',
     deletepreset: 'Deleting the preset', renamepreset: 'Renaming the preset', capturenpc: 'Capturing the NPC'};
   function workingBusy() { return !!snapshot && (pending || !!runner); }
   function paintWorking() {
@@ -4361,7 +4845,7 @@
     root.classList.toggle('big', h - top < 6 * 2.2 * rem + 12 * rem);
   }
   window.addEventListener('resize', measureLayout);
-  window.npcbValidation = {talkWarning: talkWarning, givenBy: givenBy, stepIndex: stepIndex, navKeyName: navKeyName, validNavKey: validNavKey, navKeyAllowed: navKeyAllowed, validName: validName, presetId: presetId, voices: VOICES, voiceLabel: voiceLabel, suggestedVoice: suggestedVoice, combatStyles: COMBAT_STYLES, combatStyleLabel: combatStyleLabel, classes: CLASSES, classLabel: classLabel, classSummary: classSummary, parseSocial: parseSocial, parseBehaviourChoice: parseBehaviourChoice, behaviourSources: behaviourSources, socialText: socialText, parsePendingSocial: parsePendingSocial, stays: STAYS_OPEN, classInfo: CLASS_INFO, bestSkills: bestSkills, splitShares: splitShares, stylePrefers: stylePrefers, styleDistance: styleDistance, styleAggression: styleAggression, styleDefence: styleDefence, stylePower: stylePower, styleMovement: styleMovement, meter: meter, styleFields: STYLE_FIELDS, isRefusal: isRefusal, selectedSlots: selectedSlots, groupConfirm: groupConfirm, skillNote: skillNote, costText: costText, spellKey: spellKey,
+  window.npcbValidation = {talkWarning: talkWarning, givenBy: givenBy, stepIndex: stepIndex, navKeyName: navKeyName, validNavKey: validNavKey, navKeyAllowed: navKeyAllowed, validName: validName, presetId: presetId, voices: VOICES, voiceLabel: voiceLabel, suggestedVoice: suggestedVoice, sameRace: sameRace, raceFullName: raceFullName, raceLabel: raceLabel, combatStyles: COMBAT_STYLES, combatStyleLabel: combatStyleLabel, classes: CLASSES, classLabel: classLabel, classSummary: classSummary, parseSocial: parseSocial, parseBehaviourChoice: parseBehaviourChoice, behaviourSources: behaviourSources, socialText: socialText, parsePendingSocial: parsePendingSocial, stays: STAYS_OPEN, classInfo: CLASS_INFO, bestSkills: bestSkills, splitShares: splitShares, stylePrefers: stylePrefers, styleDistance: styleDistance, styleAggression: styleAggression, styleDefence: styleDefence, stylePower: stylePower, styleMovement: styleMovement, meter: meter, styleFields: STYLE_FIELDS, isRefusal: isRefusal, selectedSlots: selectedSlots, groupConfirm: groupConfirm, skillNote: skillNote, costText: costText, spellKey: spellKey,
     // 0.7.125 Stage L
     encodeSpellFilter: encodeSpellFilter, decodeSpellFilter: decodeSpellFilter, encodeClassFilter: encodeClassFilter, decodeClassFilter: decodeClassFilter,
     qsoTheme: qsoApply, qsoPresets: QSO_PRESETS, defaultSpellFilter: defaultSpellFilter, spellSorts: SPELL_SORTS, spellSchools: SPELL_SCHOOLS, spellLevels: SPELL_LEVELS,

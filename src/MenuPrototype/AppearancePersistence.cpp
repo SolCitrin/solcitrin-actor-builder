@@ -4,8 +4,9 @@
 #include "AppearancePersistence.h"
 #include "StartupState.h"
 #include "TintPath.h"
-#include "PathText.h"
+#include "PathText.h" // public 1.0.2 crash fix
 #include "VoiceCatalog.h"
+#include "ChildVoices.h"
 #include "CombatStyleCatalog.h"
 #include "ClassCatalog.h"
 #include "PrismaProtocol.h"
@@ -17,6 +18,8 @@
 #include "CasingGame.h"
 #include "Looks.h"
 #include "LookRestore.h"
+#include "ChildCombat.h" // 1.1.0-test16: is the Actor on one of Actor Builder's child races?
+#include "ChildLook.h" // 1.1.0-test22: the installed child mod's look
 #include "RaceTable.h"
 #include "NotificationLog.h"
 #include <algorithm>
@@ -44,6 +47,7 @@ namespace NPCB::Appearance
         std::atomic<bool> loaded{false};
         std::array<bool, 20> queued{};
         std::array<bool, 20> restoredOnLoad{};
+        std::array<int, 20> settleTries{}; // 1.0.1-test11 (item 117): waits for an Actor to stand before its look
         std::mutex queueMutex;
         void Log(const std::string& message) { Startup::LogBridge(("[NPCB APPEARANCE] " + message).c_str()); }
         bool Key(const std::string& key)
@@ -119,8 +123,9 @@ namespace NPCB::Appearance
             const auto folder = std::filesystem::path("Data/SKSE/Plugins/CharGen/Presets");
             if (!std::filesystem::is_directory(folder, error)) { return; }
             std::vector<std::filesystem::path> found;
-            for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-                if (entry.path().extension() == ".jslot" && Key(PathText(entry.path().stem()))) { found.push_back(entry.path()); }
+            std::filesystem::directory_iterator it(folder, error); // 1.1.0-test18: stepped with increment(error), so it cannot throw
+            for (const std::filesystem::directory_iterator end; !error && it != end; it.increment(error)) {
+                if (it->path().extension() == ".jslot" && Key(PathText(it->path().stem()))) { found.push_back(it->path()); }
             }
             int moved = 0;
             for (const auto& path : found) { moved += ParkStagingPreset(path) ? 1 : 0; }
@@ -148,18 +153,8 @@ namespace NPCB::Appearance
         // Papyrus strings are case-INSENSITIVE and interned: "..." + "Male" can
         // arrive as "...male" when another script already holds "male". Compare
         // the way Papyrus does and hand back the canonical spelling.
-        std::string StarterKey(const std::string& key)
-        {
-            // 0.7.9: one starter per menu race and sex (20 files in the mod).
-            for (const char* race : {"Argonian", "Khajiit", "Breton", "DarkElf", "HighElf",
-                     "Imperial", "Nord", "Orc", "Redguard", "WoodElf"}) {
-                for (const char* sex : {"Male", "Female"}) {
-                    const auto known = std::string("NPCB_Start_") + race + sex;
-                    if (_stricmp(key.c_str(), known.c_str()) == 0) { return known; }
-                }
-            }
-            return {};
-        }
+        // 0.7.9: one starter per menu race and sex (20). 1.1.0-test16: one per child race and sex (8). LookRestore.h.
+        std::string StarterKey(const std::string& key) { return LookRestore::Starter(key); }
         // 0.7.92 (S2): the 20 local legacy looks NPCB_Legacy_01..20 are read-only like the starters (never written by
         // Actor Builder; generated on the user's PC into the mod "NPCB Local - Legacy Looks").
         std::string ReadOnlyKey(const std::string& key)
@@ -181,6 +176,11 @@ namespace NPCB::Appearance
             const auto slot = PresetPath(canonical, true);
             const auto size = std::filesystem::file_size(slot, error);
             if (error || size < 32 || size > 16 * 1024 * 1024) {
+                // 1.0.1 (item 104): a missing Legacy Looks preset is normal (public installs have none), so that case
+                // is logged only with "Detailed log". Any other failure still logs.
+                const bool missingLegacy = LookRestore::LegacySlot(canonical) >= 0 &&
+                    error == std::make_error_condition(std::errc::no_such_file_or_directory);
+                if (missingLegacy && !Settings::detailedLog.load()) { return false; }
                 std::error_code cwdError;
                 Log(std::format("HasPreset '{}': preset {} unusable (size={}, error={}); cwd={}", key, PathText(slot),
                     error ? 0 : size, error.message(), PathText(std::filesystem::current_path(cwdError))));
@@ -199,12 +199,24 @@ namespace NPCB::Appearance
         std::string OwnPartsOnSnapshot(RE::Actor* actor, const std::string& content);
         std::string ShownHairColorOnSnapshot(RE::Actor* actor, const std::string& content);
         std::uint32_t SkyrimRaceID(const RE::TESRace* race); // 0.7.114
+        // 1.1.0-test22 (item 136): does the preset hold the installed child mod's child face?
+        bool HoldsModChildFace(const std::string& content)
+        {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            for (const auto& id : LookRestore::PresetHeadPartIds(content)) {
+                std::string plugin;
+                std::uint32_t local = 0;
+                if (data && LookRestore::SplitFormIdentifier(id, plugin, local) && ChildLook::IsModFace(data->LookupForm<RE::BGSHeadPart>(local, plugin))) { return true; }
+            }
+            return false;
+        }
         bool StagePreset(RE::StaticFunctionTag*, std::string key, RE::Actor* actor)
         {
             if (!Key(key)) { return false; }
             // 0.7.27: whatever happens below, the staging copy leaves RaceMenu's preset folder when this returns.
             struct Park { std::string key; ~Park() { ParkStagingPreset(key); } } park{key};
             if (!HasFace(nullptr, actor)) { return false; }
+            const bool childRace = ChildCombat::IsScabChildRace(actor->GetRace());
             try {
                 const auto source = PresetPath(key, false);
                 const auto size = std::filesystem::file_size(source);
@@ -215,6 +227,12 @@ namespace NPCB::Appearance
                 }();
                 if (content.size() != size || content.find("\"headParts\"") == std::string::npos ||
                     content.find("\"formId\"") == std::string::npos) { return false; }
+                // 1.1.0-test16 (user 2026-12-11): a child's face is never kept as the Actor's own look.
+                if (!LookRestore::MayKeepLook(childRace, content) || HoldsModChildFace(content)) {
+                    Log(std::format("Capture refused: slot {} {}; its own adult look stays as it was stored.", Slot(actor) + 1,
+                        childRace ? "is a child now" : "shows a child's head"));
+                    return false;
+                }
                 // LoadCharacter maps an Exported/<key>.dds tint. Preserve the
                 // NPC's existing texture instead of exporting the player's tint.
                 auto* face = actor->GetFaceNode();
@@ -446,6 +464,24 @@ namespace NPCB::Appearance
             if (const auto* extra = Extras::Find(voice)) { return extra->label; }
             const char* id = voice->GetFormEditorID();
             return id ? id : std::format("{:08X}", voice->GetFormID());
+        }
+        // 1.1.0-test19 (item 130): the two child voices' rules for the controller (ChildVoices.h).
+        bool IsChildVoiceNative(RE::StaticFunctionTag*, RE::BGSVoiceType* voice) { return IsChildVoice(voice); }
+        std::string ChildVoiceRefusalNative(RE::StaticFunctionTag*, RE::Actor* actor, RE::BGSVoiceType* voice) { return ChildVoiceRefusal(Slot(actor), voice); }
+        std::atomic<bool> adultScenes{false};
+        void FindAdultSceneMods()
+        {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            std::string found;
+            for (const char* plugin : {"OStim.esp", "SexLab.esm"}) {
+                if (data && data->LookupModByName(plugin)) { found += (found.empty() ? "" : ", ") + std::string(plugin); }
+            }
+            for (const char* dll : {"OStim.dll", "SexLabUtil.dll"}) {
+                if (GetModuleHandleA(dll)) { found += (found.empty() ? "" : ", ") + std::string(dll); }
+            }
+            adultScenes.store(!found.empty());
+            Log(found.empty() ? std::string("Child voices: neither OStim nor SexLab is installed; adults can have them too.") :
+                "Child voices: only for child Actors, because OStim or SexLab is installed (" + found + ").");
         }
         void RestoreOriginalVoices()
         {
@@ -966,6 +1002,10 @@ namespace NPCB::Appearance
         // (NPCBuilder.esp's own pale face tint, ~CFC8C6) while the body showed the look's High Elf tone (C5C994):
         // mismatched skin. Papyrus QueueNiNodeUpdate on her (= Actor::DoReset3D(true)) fixed the face at once.
         std::array<std::atomic<bool>, 20> skinRebuild{};
+        // 1.1.0-test23 (item 136, 2026-12-12, RS Children Overhaul): the same stale tint without any head texture set
+        // change: F7 (none of her own) switched live to a child kept her adult make-up and pale face on the darker child.
+        // So every RaceMenu apply on a child race, and the first one after it, has the head built again as well.
+        std::array<std::atomic<bool>, 20> wasChildLook{};
         // Main thread. The setting onto the NPC's record, or Actor Builder's texture set off it again. No head update: the
         // RaceMenu load that follows builds the head (0.7.130: and AfterRaceMenuApply builds it again if this changed it).
         void VampireFaceNow(RE::Actor* actor, const char* why)
@@ -996,10 +1036,13 @@ namespace NPCB::Appearance
             // vampire) the NPC's own skin now stays only when it is a skin of that race; a vampire race never keeps it
             // (its default IS the vampire face, unless Remove the vampire face is on). Otherwise the record's set is
             // cleared, so the game uses the race's own default skin, as for any NPC without one. Beast races: unchanged.
-            if (!change && RaceTable::IsMenuRace(raceID) && !RaceTable::IsBeast(raceID)) {
+            // 1.1.0-test16: a child race too: an adult complexion never lies on the child's head (13 of the 20 Actors have one
+            // of their own). It is remembered the same way and comes back on an adult race it fits.
+            const bool child = ChildCombat::IsScabChildRace(actor->GetRace());
+            if (!change && (child || (RaceTable::IsMenuRace(raceID) && !RaceTable::IsBeast(raceID)))) {
                 const std::uint32_t ownID = record.set ? record.original : (setting.remembered ? setting.original : (now ? now->GetFormID() : 0u));
                 auto* own = ownID ? RE::TESForm::LookupByID<RE::BGSTextureSet>(ownID) : nullptr;
-                const bool fits = !own || (!RaceTable::IsVampire(raceID) && SkinOfRace(own, actor->GetRace(), base->IsFemale()));
+                const bool fits = !own || (!child && !RaceTable::IsVampire(raceID) && SkinOfRace(own, actor->GetRace(), base->IsFemale()));
                 if (!fits) { change = true; want = nullptr; source = "the race's own default skin"; }
             }
             if (change) {
@@ -1015,7 +1058,7 @@ namespace NPCB::Appearance
                     if (want) {
                         Log(std::format("Vampire face slot={} ({}): removed. Head texture set {} (the normal race's: {}), was {}.", slot + 1, why, TextureText(want), source, TextureText(now)));
                     } else {
-                        Log(std::format("Race skin slot={} ({}): head texture set cleared (was {}, not a skin of this race), so the game shows the race's own default skin{}.", slot + 1, why, TextureText(now), RaceTable::IsVampire(raceID) ? " (the vampire face)" : ""));
+                        Log(std::format("Race skin slot={} ({}): head texture set cleared (was {}, not a skin of this race), so the game shows the race's own default skin{}.", slot + 1, why, TextureText(now), RaceTable::IsVampire(raceID) ? " (the vampire face)" : child ? " (the child face)" : ""));
                     }
                 }
                 return;
@@ -1116,25 +1159,63 @@ namespace NPCB::Appearance
             return true;
         }
         void LogFingerprint(int slot, const char* when);
+        // 1.1.0-test19 (item 133): main thread. A child that an older save gave the game's own child hair records gets Actor
+        // Builder's copies on its record (LookRestore::OwnChildHair), in place, so the save keeps them too. Its child starter
+        // names the copies as well, so RaceMenu's apply right after this builds the head with them. True = something changed.
+        bool SwapChildHair(int slot, RE::Actor* actor)
+        {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            auto* base = actor && ChildCombat::IsScabChildRace(actor->GetRace()) ? actor->GetActorBase() : nullptr;
+            // 1.1.0-test22: with a child mod's head the mod's hair belongs on it, also under the game's own hair records.
+            if (const auto* look = base ? ChildLook::Of(actor->GetRace(), base->IsFemale()) : nullptr; look && !look->parts.empty()) { return false; }
+            const int count = data && base && base->headParts && base->numHeadParts > 0 ? static_cast<int>(base->numHeadParts) : 0;
+            std::string text;
+            for (int i = 0; i < count; ++i) {
+                auto* part = base->headParts[i];
+                const auto* file = part ? part->GetFile(0) : nullptr;
+                if (!file || std::string_view(file->GetFilename()) != "Skyrim.esm") { continue; }
+                const auto own = LookRestore::OwnChildHair(part->GetLocalFormID());
+                auto* copy = own ? data->LookupForm<RE::BGSHeadPart>(own, "NPCBuilder.esp") : nullptr; // none in an older NPCBuilder.esp
+                if (!copy) { continue; }
+                base->headParts[i] = copy;
+                text += (text.empty() ? "" : ", ") + PartText(part->GetFormID()) + " -> " + PartText(copy->GetFormID());
+            }
+            if (text.empty()) { return false; }
+            base->AddChange(RE::TESNPC::ChangeFlags::kFace);
+            Log(std::format("Child hair slot={}: the game's child hair swapped for Actor Builder's own copy: {}.", slot + 1, text));
+            return true;
+        }
         // Main thread, ~0.3 s after RaceMenu's apply: the head built again from the record (Papyrus QueueNiNodeUpdate),
         // then the look logged ~1.5 s later for the test.
-        void RebuildHeadLater(int slot, const char* topic = "Overlay race")
+        // 1.1.0-test23: 1.5 s later, a face still drawn with NPCBuilder.esp's own tint gets up to two more tries.
+        void RebuildHeadLater(int slot, const char* topic = "Overlay race", int triesLeft = 2)
         {
-            std::thread([slot, topic] {
+            const auto token = Startup::generation.load(); // 1.1.0: never acts in a save loaded meanwhile
+            std::thread([slot, topic, token, triesLeft] {
                 std::this_thread::sleep_for(std::chrono::milliseconds(300));
                 auto* tasks = SKSE::GetTaskInterface();
                 if (!tasks) { return; }
-                tasks->AddTask([slot, topic] {
+                tasks->AddTask([slot, topic, token, triesLeft] {
+                    if (token != Startup::generation.load()) { return; }
                     auto* data = RE::TESDataHandler::GetSingleton();
                     auto* actor = data ? data->LookupForm<RE::Actor>(0x900 + slot, "NPCBuilder.esp") : nullptr;
                     if (Slot(actor) != slot || !actor->Is3DLoaded()) { return; }
                     ClearOverlayRace(actor, slot, "before the head rebuild");
                     actor->DoReset3D(true);
                     Log(std::format("{} slot={}: head built again from the record.", topic, slot + 1));
-                    std::thread([slot] {
+                    std::thread([slot, topic, token, triesLeft] {
                         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
                         if (auto* later = SKSE::GetTaskInterface()) {
-                            later->AddTask([slot] { LogFingerprint(slot, "1.5 s after the head rebuild"); });
+                            later->AddTask([slot, topic, token, triesLeft] {
+                                if (token != Startup::generation.load()) { return; }
+                                LogFingerprint(slot, "1.5 s after the head rebuild");
+                                auto* forms = RE::TESDataHandler::GetSingleton();
+                                auto* shown = forms ? forms->LookupForm<RE::Actor>(0x900 + slot, "NPCBuilder.esp") : nullptr;
+                                if (Slot(shown) != slot || !shown->Is3DLoaded() || !Looks::ShowsPluginTint(shown)) { return; }
+                                Log(std::format("{} slot={}: the face still shows NPCBuilder.esp's own tint; {}.", topic, slot + 1,
+                                    triesLeft > 0 ? "the head is built once more" : "no more tries"));
+                                if (triesLeft > 0) { RebuildHeadLater(slot, topic, triesLeft - 1); }
+                            });
                         }
                     }).detach();
                 });
@@ -1156,6 +1237,57 @@ namespace NPCB::Appearance
             }
             return result;
         }
+        // 1.1.0-test22 (item 136): a child starter on a child race that took over a child mod's look (RS Children Overhaul):
+        // the same starter with the mod's head parts and skin colour, made once like every race look. The saved
+        // assignment stays the shipped starter, so without the mod the game's own child face is back at the next load.
+        std::string ChildModLookKey(int slot, RE::TESRace* race, bool female, const std::string& starter)
+        {
+            const auto* look = ChildLook::Of(race, female);
+            if (!look || (look->parts.empty() && !look->hasSkin)) { return starter; }
+            const auto content = ReadPreset(starter);
+            std::vector<ChildLook::Part> parts = look->parts;
+            if (parts.empty()) { // a skin or body mod: the starter's own parts
+                for (const auto& p : PartsOfPreset(content)) { if (p.part) { parts.push_back({p.part->GetFormID(), Identifier(p.part), TypeOf(p.part)}); } }
+            }
+            std::uint32_t argb = look->rgb;
+            if (!look->hasSkin) { LookRestore::LegacySkinTone(content, argb); }
+            const auto rgb = argb & 0xFFFFFFu;
+            auto text = ChildLook::StarterWith(content, parts, rgb);
+            // 1.1.0-test24: the child mod's child shape; its head part alone is an adult-looking head (test23, F9).
+            const auto shaped = look->sculpt.empty() ? std::string() : ChildShape::WithSculpt(text, look->sculpt);
+            if (!shaped.empty()) { text = shaped; }
+            if (text.empty()) {
+                Log(std::format("Child mod look slot={}: {} could not be made into one; the game's own child face is used.", slot + 1, starter));
+                return starter;
+            }
+            // The name comes from the parts' own plugin names (a FormID changes with the load order) and the colour.
+            std::string source = starter + "#child24";
+            for (const auto& p : parts) { source += "#" + p.identifier; }
+            if (!shaped.empty()) { source += "#" + look->sculpt; } // another version of the child mod: another shape, another file
+            const auto derived = LookRestore::DerivedKey(source, {rgb});
+            if (HasPreset(nullptr, derived)) {
+                Log(std::format("Child mod look slot={}: {} -> {} (made earlier).", slot + 1, starter, derived));
+                return derived;
+            }
+            const auto jslot = PresetPath(derived, true);
+            const auto tint = std::filesystem::path("Data/Textures/CharGen/Exported") / (derived + ".dds");
+            try {
+                std::filesystem::create_directories(jslot.parent_path());
+                std::filesystem::create_directories(tint.parent_path());
+                for (const auto& [path, bytes] : {std::pair{tint, ChildLook::FlatTint(rgb)}, std::pair{jslot, text}}) {
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                    out.close();
+                    if (!out) { Log("Child mod look " + derived + " could not be written; the game's own child face is used."); return starter; }
+                }
+            } catch (const std::exception& e) {
+                Log(std::format("Child mod look slot={}: could not be made ({}); the game's own child face is used.", slot + 1, e.what()));
+                return starter;
+            }
+            if (!HasPreset(nullptr, derived)) { return starter; }
+            Log(std::format("Child mod look slot={}: {} -> {} with skin {:06X} and {}.", slot + 1, starter, derived, rgb, shaped.empty() ? "no child shape" : "the child mod's child shape"));
+            return derived;
+        }
         std::string RaceLookKeyFor(RE::Actor* actor, const std::string& key)
         {
             const int slot = Slot(actor);
@@ -1163,6 +1295,9 @@ namespace NPCB::Appearance
             auto* race = base ? actor->GetRace() : nullptr;
             const auto raceID = SkyrimRaceID(race);
             if (base) { VampireFaceNow(actor, "look load"); } // 0.7.101: before RaceMenu builds the head
+            if (const auto child = LookRestore::ChildStarter(key); base && !child.empty() && ChildCombat::IsScabChildRace(race)) {
+                return ChildModLookKey(slot, race, base->IsFemale(), child);
+            }
             if (!race || key.empty() || !RaceTable::IsMenuRace(raceID) || RaceTable::IsBeast(raceID)) { return key; }
             const bool vampire = RaceTable::IsVampire(raceID);
             const auto readOnly = ReadOnlyKey(key);
@@ -1334,6 +1469,8 @@ namespace NPCB::Appearance
             vm->RegisterFunction("ResolveVoice", "NPCBAppearance", ResolveVoice);
             vm->RegisterFunction("OriginalVoice", "NPCBAppearance", OriginalVoice);
             vm->RegisterFunction("VoiceName", "NPCBAppearance", VoiceName);
+            vm->RegisterFunction("IsChildVoice", "NPCBAppearance", IsChildVoiceNative);           // 1.1.0-test19
+            vm->RegisterFunction("ChildVoiceRefusal", "NPCBAppearance", ChildVoiceRefusalNative); // 1.1.0-test19
             vm->RegisterFunction("ResolveCombatStyle", "NPCBAppearance", ResolveCombatStyle);
             vm->RegisterFunction("OriginalCombatStyle", "NPCBAppearance", OriginalCombatStyle);
             vm->RegisterFunction("CombatStyleName", "NPCBAppearance", CombatStyleName);
@@ -1406,6 +1543,39 @@ namespace NPCB::Appearance
             if (force && outcome != LookRestore::Outcome::NotReady) { LogFingerprint(slot, "after the load pass"); }
         }
         void DispatchLoadCharacter(int slot, std::uint64_t token, bool force, int attempt);
+        // 1.0.1-test11 (item 117): in furniture, on the way into or out of it, or knocked down / ragdolled.
+        bool NotStanding(RE::Actor* actor)
+        {
+            if (!actor) { return false; }
+            if (actor->GetOccupiedFurniture()) { return true; }
+            const auto* state = actor->AsActorState();
+            return state && (state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal);
+        }
+        // 1.0.1-test11 (item 117): 0.6 s after RaceMenu's apply (its 3D rebuild), an Actor that went into furniture
+        // meanwhile gets up, and outside combat its animation is put back to the standing default (IdleForceDefaultState,
+        // the vanilla event that clears a stuck pose); then its AI picks its package again.
+        void SettleAfterLook(int slot)
+        {
+            const auto token = Startup::generation.load(); // 1.1.0: never acts in a save loaded meanwhile
+            std::thread([slot, token] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(600));
+                auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks) { return; }
+                tasks->AddTask([slot, token] {
+                    if (token != Startup::generation.load()) { return; }
+                    auto* data = RE::TESDataHandler::GetSingleton();
+                    auto* actor = data ? data->LookupForm<RE::Actor>(0x900 + slot, "NPCBuilder.esp") : nullptr;
+                    if (Slot(actor) != slot || !actor->Is3DLoaded() || actor->IsDead()) { return; }
+                    const bool seated = NotStanding(actor);
+                    if (actor->GetOccupiedFurniture()) { actor->StopInteractingQuick(false); }
+                    const bool fight = actor->IsInCombat();
+                    if (!fight) { actor->NotifyAnimationGraph("IdleForceDefaultState"); }
+                    actor->EvaluatePackage(false, false);
+                    Log(std::format("Restore slot={}: settled after the look ({}{}).", slot + 1,
+                        seated ? "was not standing, got up" : "standing", fight ? "; in combat, pose left alone" : "; pose reset to standing"));
+                });
+            }).detach();
+        }
         // CharGen.LoadCharacter's answer (Bool). Runs on the Papyrus thread: the checks go back to the main thread.
         class LoadCharacterResult final : public RE::BSScript::IStackCallbackFunctor
         {
@@ -1451,6 +1621,7 @@ namespace NPCB::Appearance
                     Log(std::format("Restoration result slot={} loadPass={}: Appearance restoration applied. [{} RaceMenu call(s), {} ms after it was asked, {} ms after the save loaded]",
                         slot + 1, force, attempt, asked, sinceLoad));
                     if (force) { LogFingerprint(slot, "after the load pass"); }
+                    SettleAfterLook(slot); // 1.0.1-test11 (item 117)
                 });
             }
             void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
@@ -1534,6 +1705,7 @@ namespace NPCB::Appearance
                     PapyrusRestore(slot, token, force);
                     return;
                 }
+                const bool hairSwapped = SwapChildHair(slot, actor); // 1.1.0-test19 (item 133)
                 in.loaded3D = true;
                 in.force = force;
                 // 0.7.86 guard: an answer that says "not set up" yet lists this NPC's look is not trusted; the
@@ -1544,17 +1716,36 @@ namespace NPCB::Appearance
                     return;
                 }
                 in.raceMatches = actor->GetRace() && actor->GetRace()->GetFormID() == raceID;
-                in.keptByOther = Looks::LookKeptByOtherTool(nullptr, actor);
+                // 1.1.0-test16: a child always wears its child starter; an older save can carry the mark for a child by mistake.
+                const bool childRace = ChildCombat::IsScabChildRace(actor->GetRace());
+                in.lookFits = !in.hasAssignment || LookRestore::LookFits(childRace, key);
+                in.keptByOther = !childRace && Looks::LookKeptByOtherTool(nullptr, actor);
                 in.hasFace = HasFace(nullptr, actor);
                 in.presetExists = in.hasAssignment && HasPreset(nullptr, key);
                 in.legacyLook = LookRestore::LegacySlot(key) >= 0; // 0.7.92 (S2, W1)
                 in.showsPluginFace = in.legacyLook && Looks::ShowsPluginFace(nullptr, actor);
+                in.tintMissing = in.hasFace && Looks::FaceTintMissing(actor); // 1.0.1-test10 (item 116)
+                if (in.tintMissing && force) { Log(std::format("Restore slot={}: the face has no tint texture (renders black).", slot + 1)); }
                 const auto outcome = LookRestore::Decide(in);
                 if (outcome != LookRestore::Outcome::Apply) {
+                    if (hairSwapped) { RebuildHeadLater(slot, "Child hair"); } // no RaceMenu apply follows that would show it
                     // Settled answers for NPCs without Actor Builder's look are not worth a line each on every cell load.
                     Finish(slot, outcome, force, force || outcome != LookRestore::Outcome::NoAssignment);
                     return;
                 }
+                // 1.0.1-test11 (item 117, user test10: deployed Actors "float through the air and waggle their broken legs";
+                // M2 half-sitting by a bench): RaceMenu's apply rebuilds the Actor's 3D, and it came ~0.5 s after the deploy
+                // MoveTo, while the AI was taking it into furniture. A rebuild in the middle of that leaves a broken pose. So
+                // an Actor in furniture, sitting down or knocked down gets up first and the look waits (0.6 s, at most 4 times).
+                if (NotStanding(actor) && settleTries[static_cast<std::size_t>(slot)] < 4) {
+                    const int tries = ++settleTries[static_cast<std::size_t>(slot)];
+                    if (actor->GetOccupiedFurniture()) { actor->StopInteractingQuick(false); }
+                    Log(std::format("Restore slot={}: the Actor is not standing (furniture or knocked down); getting up first, look in 0.6 s (try {}).", slot + 1, tries));
+                    { std::scoped_lock lock(queueMutex); queued[slot] = false; }
+                    std::thread([slot] { std::this_thread::sleep_for(std::chrono::milliseconds(600)); Restore(slot); }).detach();
+                    return;
+                }
+                settleTries[static_cast<std::size_t>(slot)] = 0;
                 auto* race = actor->GetRace();
                 if (!LookRestore::IsBeastRaceID(race->GetLocalFormID()) || race->GetFile(0) == nullptr ||
                     std::string_view(race->GetFile(0)->GetFilename()) != "Skyrim.esm") {
@@ -1580,7 +1771,9 @@ namespace NPCB::Appearance
         {
             RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent*, RE::BSTEventSource<RE::TESLoadGameEvent>*) override
             {
-                Loaded(true);
+                // 1.1.0 (review finding 1): SKSE's post-load message already started this load's one restore, so this event
+                // only acts when that message never came (it ran everything a second time on every load).
+                if (!loaded.load()) { Loaded(true); }
                 return RE::BSEventNotifyControl::kContinue;
             }
             RE::BSEventNotifyControl ProcessEvent(const RE::TESCellFullyLoadedEvent*, RE::BSTEventSource<RE::TESCellFullyLoadedEvent>*) override
@@ -1702,12 +1895,14 @@ namespace NPCB::Appearance
     void SetVampireFace(int slot, bool on, const char* why)
     {
         if (slot < 0 || slot >= 20) { return; }
+        const bool child = ChildCombat::IsChildSlot(slot);
         bool was = false;
         {
             std::scoped_lock lock(faceMutex);
             auto& s = faceSettings[static_cast<std::size_t>(slot)];
             was = s.on;
-            if (on) { s.on = true; } else { s = FaceSetting{}; } // off: the co-save entry is cleared
+            // off: the co-save entry is cleared. 1.1.0-test16: not while it is a child, whose own adult face skin is remembered there.
+            if (on) { s.on = true; } else if (child) { s.on = false; } else { s = FaceSetting{}; }
         }
         if (was != on) { Log(std::format("Vampire face slot={} ({}): setting {}.", slot + 1, why, on ? "removed" : "the game's")); }
         auto* data = RE::TESDataHandler::GetSingleton();
@@ -1880,12 +2075,18 @@ namespace NPCB::Appearance
             return looks.valid && looks.legacy;
         }
     }
+    std::array<bool, 20> ApplyingNow()
+    {
+        std::scoped_lock lock(queueMutex);
+        return applying;
+    }
     void DataLoaded()
     {
         ParkAllStagingPresets();
         RecordOriginalSkinTones();
         Looks::RecordPluginFaces(); // 0.7.92 (S2, W1)
         RecordVoices();
+        FindAdultSceneMods(); // 1.1.0-test19
         RecordCombatStyles();
         RecordClasses();
         Extras::DataLoaded(); // 0.7.68
@@ -1966,6 +2167,20 @@ namespace NPCB::Appearance
             std::uint64_t token_;
         };
     }
+    namespace
+    {
+        // 0.7.84 (S1): one bridge call reads every saved look assignment; the restores follow from its answer.
+        void RequestLookAssignments(std::uint64_t token)
+        {
+            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback(new LookAssignmentsResult(token));
+            if (!vm || !vm->DispatchStaticCall("NPCBMenuBridge", "GetLookAssignments", RE::MakeFunctionArguments(), callback)) {
+                { std::scoped_lock lock(queueMutex); fetchPending = false; }
+                Log("Look assignments could not be requested: the Papyrus restore is used.");
+                RestoreAllThenRest();
+            }
+        }
+    }
     void Loaded(bool success)
     {
         loaded.store(success);
@@ -1984,18 +2199,86 @@ namespace NPCB::Appearance
                 }
                 fetchPending = true;
             }
-            // 0.7.84 (S1): one bridge call reads every saved look assignment; the restores follow from its answer.
+            RequestLookAssignments(token);
+        }
+    }
+    // 1.1.0-test26 (item 136, 2026-12-12, tests 24 and 25: children with a grown-up head, or with their eyes too low,
+    // after a second save load). RaceMenu finds a head shape ("sculpt") through one shared text entry per head part file. A save
+    // load empties that text table but keeps the presets mapped to the NPCs. When the LAST preset of the save before goes, it
+    // deletes the entry of the same name, which by then belongs to the new looks: every child loaded up to then has no shape
+    // at its next head build (RaceMenu source: StringTable::RemoveString). Clearing after the load (test25) was too late: NPA
+    // gives its presets to our Actors at the same moment. So they go BEFORE the save loads, while table and presets still
+    // belong together. No Papyrus call can finish then, so RaceMenu's own CharGen.ClearPreset is called directly. The order
+    // of both tests' logs, replayed in tools/child-shape-check/skeemodel.py, gives the measured faces child by child.
+    namespace
+    {
+        using ClearPresetCall = bool (*)(RE::StaticFunctionTag*, RE::TESNPC*);
+        bool InRaceMenu(const void* address)
+        {
+            HMODULE owner = nullptr;
+            const auto skee = GetModuleHandleW(L"skee64.dll");
+            return address && skee && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                static_cast<LPCWSTR>(address), &owner) && owner == skee;
+        }
+        bool RaceMenuCode(const void* address)
+        {
+            MEMORY_BASIC_INFORMATION page{};
+            constexpr DWORD kRuns = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+            return InRaceMenu(address) && VirtualQuery(address, &page, sizeof(page)) && (page.Protect & kRuns);
+        }
+        bool Readable(const void* address, std::size_t size)
+        {
+            MEMORY_BASIC_INFORMATION page{};
+            return VirtualQuery(address, &page, sizeof(page)) && page.State == MEM_COMMIT && !(page.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+                reinterpret_cast<std::uintptr_t>(address) + size <= reinterpret_cast<std::uintptr_t>(page.BaseAddress) + page.RegionSize;
+        }
+        ClearPresetCall RaceMenuClearPreset(std::string& why)
+        {
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback(new LookAssignmentsResult(token));
-            if (!vm || !vm->DispatchStaticCall("NPCBMenuBridge", "GetLookAssignments", RE::MakeFunctionArguments(), callback)) {
-                { std::scoped_lock lock(queueMutex); fetchPending = false; }
-                Log("Look assignments could not be requested: the Papyrus restore is used.");
-                RestoreAllThenRest();
+            RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> type;
+            if (!vm || !vm->GetScriptObjectTypeNoLoad1("CharGen", type) || !type) { return nullptr; } // the first load of a launch: no look was given yet
+            auto* functions = type->GetGlobalFuncIter();
+            for (std::uint32_t i = 0; functions && i < type->GetNumGlobalFuncs(); ++i) {
+                auto* function = functions[i].func.get();
+                if (!function || _stricmp(function->GetName().c_str(), "ClearPreset") != 0) { continue; }
+                if (!function->GetIsNative() || !function->GetIsStatic() || function->GetParamCount() != 1) { break; }
+                // Where the C++ function is kept depends on the library RaceMenu was built with. SKSE's own (RaceMenu 0.4.x,
+                // Skyrim 1.6.1170): a plain pointer right after NativeFunctionBase (0x50). CommonLib (RaceMenu 0.5.x, Skyrim
+                // 1.7.104; seen 2026-12-13, rc1 on 1.7.104: "not code"): a std::function there, which holds its vtable, the
+                // pointer, and at +56 its own address. Anything else: not touched.
+                const auto at = reinterpret_cast<std::uintptr_t>(function) + sizeof(RE::BSScript::NF_util::NativeFunctionBase);
+                void* call = *reinterpret_cast<void**>(at);
+                if (!RaceMenuCode(call)) {
+                    void** inner = reinterpret_cast<void**>(at);
+                    call = InRaceMenu(inner[0]) && Readable(inner, 64) && inner[7] == inner ? inner[1] : nullptr;
+                    if (!RaceMenuCode(call)) { why = "ClearPreset is kept in a way Actor Builder doesn't know"; return nullptr; }
+                }
+                return reinterpret_cast<ClearPresetCall>(call);
             }
+            why = "CharGen.ClearPreset was not found as expected";
+            return nullptr;
+        }
+        // Main thread, kPreLoadGame: before SKSE reverts RaceMenu's data. Every look is loaded again after the load anyway.
+        void DropMappedPresets()
+        {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            std::string why;
+            const auto clear = data ? RaceMenuClearPreset(why) : nullptr;
+            if (!clear) {
+                if (!why.empty()) { Log(std::format("Looks of the save before could not be cleared in RaceMenu ({}).", why)); }
+                return;
+            }
+            std::string slots;
+            for (int i = 0; i < 20; ++i) {
+                auto* base = data->LookupForm<RE::TESNPC>(0x800 + i, "NPCBuilder.esp");
+                if (base && clear(nullptr, base)) { slots += (slots.empty() ? "" : ", ") + std::to_string(i + 1); }
+            }
+            Log(std::format("Looks of the save before cleared in RaceMenu, before the save loads (slots {}).", slots.empty() ? "none" : slots));
         }
     }
     void Reset()
     {
+        DropMappedPresets(); // 1.1.0-test26
         loaded.store(false);
         std::scoped_lock lock(queueMutex);
         looks = LookRestore::Table{};
@@ -2093,11 +2376,14 @@ namespace NPCB::Appearance
     {
         using Prisma::Protocol::Quote;
         // 0.7.95 (user 2026-11-26): 20 rows from the shared race table, each vampire race right after its race.
-        std::vector<std::pair<std::string, RE::FormID>> races;
+        struct Entry { std::string key; RE::FormID id; const char* plugin; std::string child; };
+        std::vector<Entry> races;
         for (const auto& row : RaceTable::rows) {
-            races.emplace_back(std::string(row.key), row.normal);
-            races.emplace_back(std::string(row.vampireKey), row.vampire);
+            races.push_back({std::string(row.key), row.normal, "Skyrim.esm", {}});
+            races.push_back({std::string(row.vampireKey), row.vampire, "Skyrim.esm", {}});
         }
+        // 1.0.1-test7 (user 2026-12-09, suggested by Aetheriumdovakiin): Actor Builder's four child races, listed last.
+        for (const auto& [people, id] : RaceTable::childRaces) { races.push_back({std::string(people) + "Child", id, "NPCBuilder.esp", std::string(people)}); }
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* actor = LiveSlotActor(slot);
         const auto* currentRace = actor ? actor->GetRace() : nullptr;
@@ -2110,14 +2396,15 @@ namespace NPCB::Appearance
             for (auto* effect : *list) { if (effect && effect->spell) { active.push_back(effect->spell); } }
         }
         std::string current, list;
-        for (const auto& [key, id] : races) {
-            auto* race = data ? data->LookupForm<RE::TESRace>(id, "Skyrim.esm") : nullptr;
+        for (const auto& [key, id, plugin, child] : races) {
+            auto* race = data ? data->LookupForm<RE::TESRace>(id, plugin) : nullptr;
             if (!race) { continue; }
             if (race == currentRace) { current = key; }
             // 0.7.95: a vampire race's record carries its normal race's name; Actor Builder says "Dark Elf vampire".
             const char* gameName = race->GetFullName();
-            const auto label = RaceTable::Label(id, gameName && *gameName ? std::string_view(gameName) : std::string_view());
-            const bool vampire = RaceTable::IsVampire(id);
+            const auto label = !child.empty() ? RaceTable::ChildLabel(child) : // 1.1.0-test19: "Nord Child"
+                RaceTable::Label(id, gameName && *gameName ? std::string_view(gameName) : std::string_view());
+            const bool vampire = child.empty() && RaceTable::IsVampire(id);
             const auto* winner = race->GetFile(-1);
             const auto& d = race->data;
             std::string skills;
@@ -2147,7 +2434,8 @@ namespace NPCB::Appearance
                     ",\"type\":\"" + kind + "\",\"active\":" + (on ? "true" : "false") + ",\"effects\":[" + lines + "]}";
             }
             list += (list.empty() ? "" : ",") + std::string("{\"key\":\"") + key + "\",\"name\":" + Quote(label.empty() ? key : label) +
-                ",\"vampire\":" + (vampire ? "true" : "false") + ",\"normal\":" + Quote(std::string(RaceTable::KeyOf(RaceTable::NormalOf(id)))) +
+                ",\"vampire\":" + (vampire ? "true" : "false") + ",\"child\":" + (child.empty() ? "false" : "true") +
+                ",\"normal\":" + Quote(child.empty() ? std::string(RaceTable::KeyOf(RaceTable::NormalOf(id))) : child) +
                 ",\"plugin\":" + Quote(winner ? std::string(winner->GetFilename()) : std::string{}) + ",\"skills\":[" + skills + "]" +
                 ",\"health\":" + number(d.startingHealth) + ",\"magicka\":" + number(d.startingMagicka) + ",\"stamina\":" + number(d.startingStamina) +
                 ",\"carry\":" + number(d.baseCarryWeight) + ",\"regen\":[" + number(d.healthRegen) + "," + number(d.magickaRegen) + "," + number(d.staminaRegen) + "]" +
@@ -2216,12 +2504,46 @@ namespace NPCB::Appearance
         auto* actor = LiveSlotActor(slot);
         return actor ? ResolveVoice(nullptr, key, actor) : nullptr;
     }
+    bool IsChildVoice(const RE::BGSVoiceType* voice)
+    {
+        const auto* file = voice ? voice->GetFile(0) : nullptr;
+        return file && ChildVoices::IsChildVoiceID(voice->GetLocalFormID()) && std::string_view(file->GetFilename()) == "Skyrim.esm";
+    }
+    bool AdultScenesInstalled() { return adultScenes.load(); }
+    std::string ChildVoiceRefusal(int slot, const RE::BGSVoiceType* voice)
+    {
+        if (!IsChildVoice(voice)) { return {}; }
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* actor = data && slot >= 0 && slot < 20 ? data->LookupForm<RE::Actor>(0x900 + slot, "NPCBuilder.esp") : nullptr;
+        if (!actor) { return "This Actor is not available."; }
+        const auto in = [&](RE::FormID id) { auto* f = data->LookupForm<RE::TESFaction>(id, "Skyrim.esm"); return f && actor->IsInFaction(f); };
+        auto* wedding = data->LookupForm<RE::TESQuest>(0x07404E, "Skyrim.esm"); // the proposal and wedding quest
+        ChildVoices::Case c;
+        c.childVoice = true;
+        c.childRace = ChildCombat::IsScabChildRace(actor->GetRace());
+        c.adultScenes = adultScenes.load();
+        c.spouse = in(0x0C6472);
+        // 1.1.0-test20: IsStopped, not CommonLib's IsRunning, which is true for a quest that never started (StartupBridge.cpp,
+        // PageFrame): every marriageable Actor was refused a child voice (AI run on test19).
+        c.wedding = wedding && !wedding->IsStopped() && in(0x019809);
+        return ChildVoices::Reason(ChildVoices::Check(c));
+    }
+    bool HasChildVoice(int slot)
+    {
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* base = slot >= 0 && slot < 20 && data ? data->LookupForm<RE::TESNPC>(0x800 + slot, "NPCBuilder.esp") : nullptr;
+        return base && IsChildVoice(base->voiceType);
+    }
     Applied ApplyVoiceNow(int slot, const std::string& key)
     {
         auto* actor = LiveSlotActor(slot);
         if (!actor || actor->IsDead()) { return {false, "NPC slot unavailable or dead. No voice changed."}; }
         auto* desired = ResolveVoice(nullptr, key, actor);
         if (!desired) { return {false, "That voice is not available for this NPC. No voice changed."}; }
+        if (const auto why = ChildVoiceRefusal(slot, desired); !why.empty()) { // 1.1.0-test19
+            Log(std::format("Menu: slot {} voice {} refused: {}", slot + 1, VoiceName(nullptr, desired), why));
+            return {false, NameOf(actor) + ": " + why + " No voice changed."};
+        }
         auto* base = actor->GetActorBase();
         base->voiceType = desired;
         if (base->voiceType != desired) { return {false, "Skyrim did not accept the voice change. No voice changed."}; }
@@ -2285,7 +2607,14 @@ namespace NPCB::Appearance
         const int slot = Slot(actor);
         if (slot < 0) { return; }
         const bool skin = skinRebuild[static_cast<std::size_t>(slot)].exchange(false);
-        if (OverlayAfterApply(actor) || !skin) { return; } // the overlay fix already builds the head again
+        const bool child = ChildCombat::IsScabChildRace(actor->GetRace());
+        const bool wasChild = wasChildLook[static_cast<std::size_t>(slot)].exchange(child);
+        if (OverlayAfterApply(actor) || (!skin && !child && !wasChild)) { return; } // the overlay fix already builds the head again
+        if (!skin) {
+            Log(std::format("Child look slot={}: {} a child race; the head is built again so the face shows this look's skin and not the old one.", slot + 1, child ? "now on" : "just left"));
+            RebuildHeadLater(slot, "Child look");
+            return;
+        }
         Log(std::format("Race skin slot={}: the head texture set changed before RaceMenu's apply; the head is built again so the face and body skin match.", slot + 1));
         RebuildHeadLater(slot, "Race skin");
     }

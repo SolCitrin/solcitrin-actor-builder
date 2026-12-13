@@ -18,6 +18,8 @@
 #include "RequiemPerks.h"
 #include "Looks.h"
 #include "FollowerRouter.h"
+#include "ChildCombat.h"
+#include "RaceTable.h"
 #include <array>
 #include <format>
 #include <memory>
@@ -114,6 +116,8 @@ namespace NPCB::Startup
                 // 0.7.95: a vampire race reads "Nord vampire" (the record's in-game name is the normal race's).
                 if (const auto* raceFile = race ? race->GetFile(0) : nullptr; raceFile && std::string_view(raceFile->GetFilename()) == "Skyrim.esm" &&
                     RaceTable::IsVampire(race->GetLocalFormID())) { l.race = RaceTable::Label(race->GetLocalFormID(), l.race); }
+                // 1.1.0-test19 (item 134): a child race reads "Nord Child" (its record is named just "Nord").
+                if (const auto people = ChildCombat::ChildPeopleOf(race); !people.empty()) { l.race = RaceTable::ChildLabel(people); }
                 auto* base = actor->GetActorBase();
                 auto* relationship = base && playerBase ? RE::BGSRelationship::GetRelationship(base, playerBase) : nullptr;
                 // Lover 0 .. Archnemesis 8 -> Papyrus GetRelationshipRank 4 .. -4 (as CopyNpc::RankFromLevel); none = 0.
@@ -525,6 +529,14 @@ namespace NPCB::Startup
             }
         }
         std::chrono::steady_clock::time_point lastPageFrame{};
+        std::atomic<long long> lastPageDrawn{-100000}; // ms on the steady clock
+        long long SteadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+    }
+    bool PageOnScreen() { return SteadyMs() - lastPageDrawn.load() <= 1000; }
+    bool PageDrawn()
+    {
+        const auto now = SteadyMs();
+        return now - lastPageDrawn.exchange(now) > 1000;
     }
 
     // 0.7.133 (test 0832 B1 failed: the page stayed open on a new character): read on the page's FIRST frame of each
@@ -684,7 +696,7 @@ namespace NPCB::Startup
         // 0.7.113: CommonLibSSE-NG v16 opens its own "<plugin name>.log" (= NPCBMenu.log, truncated) unless told not to;
         // Actor Builder writes that file itself (Plugin.cpp Log), so CommonLib's log stays off.
         SKSE::Init(static_cast<const SKSE::LoadInterface*>(skse), { .log = false });
-        SKSE::AllocTrampoline(64); // 0.7.78: the input hook (Prisma::InstallInputHook; 1.0.1: written at kInputLoaded, 14 bytes)
+        SKSE::AllocTrampoline(512); // input hook (kInputLoaded, 14 bytes); child combat (kPostPostLoad: 2 jumps + 2 package calls, 56) + room
         Appearance::Initialize();
         Spells::Initialize();
         Behaviour::Initialize();
