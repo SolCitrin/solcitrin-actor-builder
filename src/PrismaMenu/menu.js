@@ -4,6 +4,10 @@
   // 0.7.19 spells: catalog from every spell tome in the load order (sent once per opening).
   var spellTicks = {}; // 0.7.79: Teach spells tick boxes (spell id -> true)
   var spellCatalog = [], spellSlot = -1, spellView = 'known', spellPicked = '', spellListKey = '';
+  // 1.1.0-test27 (design "NPC spells, powers and shouts", 2026-12-13): three lists to teach from. 'tome' is
+  // spellCatalog; 'npc' and 'power' hold what an NPC or a race has in its own record (npcbNpcCatalog, once per opening).
+  // spellList: the one open on an Actor's Spells tab; groupSpellList: the one on Group edit's.
+  var npcCatalog = {npc: [], power: []}, spellIndex = {}, spellList = 'tome', groupSpellList = 'tome';
   // 0.7.20: NPC page tab and this NPC's spell costs ({slot, dual, costs: {id: magicka}}), fetched on demand.
   var npcTab = 'stats', spellCosts = null;
   var byId = function (id) { return document.getElementById(id); };
@@ -1030,7 +1034,7 @@
   var groupSel = [], groupAnchor = -1, groupTab = 'stats', groupResults = [], runner = null, groupAwaitingClose = false;
   var groupSpellPick = '', groupSpellQuery = '';
   var groupSpellTicks = {}; // 0.7.90: Group Edit's spell tick boxes (spell id -> true)
-  function groupTickedSpells(rows) { return Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && !hiddenSpells[spellKey(e)] && !(rows.length && rows.every(function (r) { return knowsSpell(r, id); })); }); }
+  function groupTickedSpells(rows) { return Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && listOf(e) === groupSpellList && !hiddenSpells[spellKey(e)] && !(rows.length && rows.every(function (r) { return knowsSpell(r, id); })); }); }
   for (var gi = 0; gi < 20; gi++) groupSel.push(false);
   function selectedSlots() { var out = []; groupSel.forEach(function (on, i) { if (on) out.push(i); }); return out; }
   function slotName(i) { var row = snapshot && snapshot.slots[i]; return row && row.name ? row.name : 'Slot ' + (i + 1); }
@@ -1197,13 +1201,13 @@
       }, 'Continue…', undefined, groupNpaNote(list));
   }
   function groupUnlearnAll(slots) {
-    var removable = [];
-    slots.forEach(function (i) { knownSpells(snapshot.slots[i]).forEach(function (k) { if (k[2]) removable.push({verb: 'removespell', slot: i, text: k[0]}); }); });
-    var n = removable.length;
+    var removable = [], gone = [];
+    slots.forEach(function (i) { knownSpells(snapshot.slots[i]).forEach(function (k) { if (k[2]) { removable.push({verb: 'removespell', slot: i, text: k[0]}); gone.push(k); } }); });
+    var n = removable.length, word = taughtWord(gone);
     // 0.7.125 (A17): the normal two-step question.
-    groupConfirm('Remove ' + n + ' taught spell' + (n === 1 ? '' : 's') + '?', 'Removes every spell taught in game from ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.',
+    groupConfirm('Remove ' + n + ' taught ' + word + '?', 'Removes every spell and power taught in game from ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.',
       noTomeNote(removable.map(function (x) { return x.text; })), function () {
-      groupConfirm('ARE YOU SURE?', 'Last check: ' + n + ' spell' + (n === 1 ? '' : 's') + ' go from ' + slots.map(function (i) { return slotName(i); }).join(', ') + '.', 'There is no undo.',
+      groupConfirm('ARE YOU SURE?', 'Last check: ' + n + ' ' + word + ' go from ' + slots.map(function (i) { return slotName(i); }).join(', ') + '.', 'There is no undo.',
         function () { runBatch('Remove all taught spells', removable); }, 'Yes, remove ' + n, '');
     }, 'Continue…', '');
   }
@@ -1270,11 +1274,13 @@
       });
     } else if (tab === 'spells') {
       group('SPELLS');
-      add('Teach spells…', false, function () {}, 'Pick spells to teach every selected Actor.', '', 'group-teach', true);
+      SPELL_LISTS.forEach(function (x) { // 1.1.0-test27: the same lists as an Actor's
+        add(x.label, false, function () { openGroupSpellList(x.key); }, x.tip('every selected Actor'), '', x.groupId, groupSpellList === x.key);
+      });
       var removable = 0;
       slots.forEach(function (i) { removable += unlearnable(snapshot.slots[i]).length; });
       add('Unlearn all…', !removable, function () { groupUnlearnAll(slots); },
-        'Remove every spell the selected Actors learned in game (' + removable + '; asks twice). Spells from their own record or another mod stay.', 'No spells learned in game to remove.', 'gspell-remove-all');
+        'Remove every spell and power the selected Actors learned in game (' + removable + '; asks twice). Those from their race, their own record or another mod stay.', 'No spells learned in game to remove.', 'gspell-remove-all');
     } else if (tab === 'behaviour') {
       group('PERSONALITY');
       ['aggression', 'confidence', 'morality', 'assistance'].forEach(function (key, i) {
@@ -1380,26 +1386,42 @@
   // 1.1.0-test18: the one button left under the left column (Actor and Group edit): it teaches the ticked spells. Ticks are
   // spread over the list, so there is no spot at the mouse for them. Greyed, not hidden, while nothing is ticked: the list
   // keeps its place. A single spell is taught from the box at the mouse.
-  function ticksButton(slot, id, verb, count, busy, run, who) {
+  function ticksButton(slot, id, verb, count, busy, run, who, list) {
     slot.textContent = '';
-    var b = button('', busy || !count, run), v = document.createElement('span'), w = document.createElement('span'), n = count + ' spell' + (count === 1 ? '' : 's');
+    var b = button('', busy || !count, run), v = document.createElement('span'), w = document.createElement('span'), word = listWord(list), n = count + ' ' + word + (count === 1 ? '' : 's');
     b.id = id; v.className = 'apply-verb'; w.className = 'apply-name';
-    v.textContent = verb; w.textContent = count ? n : '(tick spells)'; b.appendChild(v); b.appendChild(w);
-    setTip(b, count ? 'Teach the ' + n + ' ticked' + who + ', one after another.' : 'Tick spells in the list to teach several at once. For one spell, click its name.');
+    v.textContent = verb; w.textContent = count ? n : '(tick ' + word + 's)'; b.appendChild(v); b.appendChild(w);
+    setTip(b, count ? 'Teach the ' + n + ' ticked' + who + ', one after another.' : 'Tick ' + word + 's in the list to teach several at once. For one ' + word + ', click its name.');
     slot.appendChild(b);
   }
   // Teach spells for the group, laid out as an Actor's Teach spells: info pane top right (Hide spell / Hidden spells along
   // its bottom), filters and the list in the wide area, the Teach button for ticked spells in the left frame.
   var groupTickAnchor = '';
-  function groupTeach(ids, slots, ticked) { // ticked: the ids are the ticked spells, whose ticks go once they were taught
+  function openGroupSpellList(kind) {
+    if (groupSpellList === kind || runner || pending) return;
+    groupSpellList = kind; groupSpellPick = ''; groupTickAnchor = '';
+    if (byId('gspell-list')) byId('gspell-list').scrollTop = 0;
+    renderGroupEdit();
+    var b = byId(listInfo(kind).groupId); if (b && b.focus) b.focus();
+  }
+  function groupTeach(ids, slots, ticked, hand) { // ticked: the ids are the ticked spells, whose ticks go once they were taught; hand: L or R = only that version
     if (!ids.length || !slots.length || runner || pending) return;
     var plural = function (n) { return n === 1 ? '' : 's'; };
     // 0.7.94 (user 2026-11-25): an NPC that already knows a spell is asked too, so the game's own answer
     // ("<name> already knows <spell>.") reaches the Notification log like every other teach line.
     var items = [], toTeach = 0;
-    ids.forEach(function (id) { slots.forEach(function (i) { if (!knowsSpell(snapshot.slots[i], id)) toTeach++; items.push({verb: 'teachspell', slot: i, text: id}); }); });
-    var title = ids.length === 1 ? 'Teach ' + (spellEntry(ids[0]) || {name: ids[0]}).name : 'Teach ' + ids.length + ' spells';
-    runBatch(title, items, function () { if (ticked) groupSpellTicks = {}; },
+    ids.forEach(function (id) {
+      var e = spellEntry(id);
+      slots.forEach(function (i) {
+        var row = snapshot.slots[i];
+        if (!knowsSpell(row, id)) toTeach++;
+        // 1.1.0-test27: each hand's version is a spell of its own; one the Actor has in another version is left out.
+        spellVersions(e || {id: id}).forEach(function (v) { if ((!hand || v[0] === hand) && (hasRecord(row, v[1]) || !knowsVersion(row, e || {id: id}, v))) items.push({verb: 'teachspell', slot: i, text: v[1]}); });
+      });
+    });
+    var title = ids.length === 1 ? 'Teach ' + (spellEntry(ids[0]) || {name: ids[0]}).name + (hand ? ' (' + HAND_LABEL[hand].toLowerCase() + ')' : '') : 'Teach ' + ids.length + ' ' + listWord(groupSpellList) + 's';
+    if (!items.length) return;
+    runBatch(title, items, function () { if (ticked) ids.forEach(function (id) { delete groupSpellTicks[id]; }); },
       {heading: title + ' (' + slots.length + ' NPC' + plural(slots.length) + ', ' + toTeach + ' to teach)'});
     renderGroupEdit();
   }
@@ -1408,24 +1430,27 @@
     var wide = byId('gpanel-wide'), top = byId('gpanel-top');
     var box = document.createElement('div'); box.className = 'spell-filter-box'; wide.appendChild(box);
     var teachHint = document.createElement('p'); teachHint.className = 'hint'; teachHint.id = 'gspell-teach-hint';
-    teachHint.textContent = 'Click a spell for its Teach button, or double-click it to teach it to every selected Actor; tick several to teach them all at once. Any Actor can learn any spell; it casts it in combat once its school skill is high enough. ';
+    var word = listWord(groupSpellList);
+    teachHint.textContent = 'Click a ' + word + ' for its Teach button, or double-click it to teach it to every selected Actor; tick several to teach them all at once. ' +
+      (word === 'power' ? '' : 'Any Actor can learn any spell; it casts it in combat once its school skill is high enough. ');
     var browser = document.createElement('div'); browser.className = 'spell-browser';
     var list = document.createElement('ul'); list.className = 'spell-list'; list.id = 'gspell-list'; browser.appendChild(list);
-    var untick = button('Untick all', true, function () { groupSpellTicks = {}; renderGroupEdit(); });
+    var tickedHere = function () { return Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && listOf(e) === groupSpellList; }); };
+    var untick = button('Untick all', true, function () { tickedHere().forEach(function (id) { delete groupSpellTicks[id]; }); renderGroupEdit(); });
     untick.id = 'gspell-untick'; untick.className = 'quiet';
     var fill = function () {
       list.textContent = '';
       var result = filterSpellList(groupSpellQuery, rows), matches = result.list;
       // 0.7.90 (user 2026-11-24): a spell every selected Actor knows is greyed (no tick), still clickable.
-      var partKey = [slots.join(','), groupSpellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length].join('|');
+      var partKey = [groupSpellList, slots.join(','), groupSpellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length].join('|');
       drawInParts(list, 'gspell-list', partKey, matches, function (s) { // 0.7.125 (A19)
         var all = rows.length && rows.every(function (r) { return knowsSpell(r, s.id); });
-        var li = spellItem(s.name, (all ? 'Known · ' : '') + s.level + ' ' + s.school + ' · ' + s.cost + (s.conc ? ' magicka per second' : ' magicka'), null, s.id === groupSpellPick, s.plugin);
+        var li = spellItem(s.name, (all ? 'Known · ' : '') + spellRowTag(s, s.cost), null, s.id === groupSpellPick, s.plugin);
         if (all) { li.className = (li.className ? li.className + ' ' : '') + 'known'; setTip(li, 'Every selected Actor knows it'); }
         var tick = document.createElement('input');
         tick.type = 'checkbox'; tick.className = 'spell-tick'; tick.checked = !all && !!groupSpellTicks[s.id];
         tick.disabled = all || busy || !slots.length;
-        setTip(tick, all ? 'Every selected Actor knows it' : 'Tick to teach several spells at once. Shift+click ticks (or unticks) every spell between this one and the last one clicked.');
+        setTip(tick, all ? 'Every selected Actor knows it' : 'Tick to teach several ' + word + 's at once. Shift+click ticks (or unticks) every ' + word + ' between this one and the last one clicked.');
         tick.setAttribute('aria-label', 'Tick ' + s.name);
         // Shift+click: every spell from the last clicked one to this one gets the last one's state (as on an Actor's page).
         tick.onclick = function (event) {
@@ -1445,39 +1470,41 @@
         setTip(li.querySelector('button.pick'), all ? 'Every selected Actor knows it: click to read what it does.' : 'Click to see what it does and get a Teach button at the mouse; double-click to teach it to every selected Actor.');
         return li;
       });
-      if (!matches.length) { var li = document.createElement('li'); li.className = 'hint'; li.textContent = spellCatalog.length ? 'No spell matches (check the search, filters and Hide plugins…).' : 'No spell tomes found.'; list.appendChild(li); }
-      if (byId('gspell-count')) byId('gspell-count').textContent = countText(result, matches.length);
+      if (!matches.length) { var li = document.createElement('li'); li.className = 'hint'; li.textContent = noMatchText(groupSpellList); list.appendChild(li); }
+      if (byId('gspell-count')) byId('gspell-count').textContent = countText(result, matches.length, groupSpellList);
     };
     buildSpellFilters(box, 'gspell', true, function () { return groupSpellQuery; }, function (v) { groupSpellQuery = v; }, fill, {hint: teachHint, untick: untick});
     wide.appendChild(teachHint); wide.appendChild(browser);
     fill();
     var pick = spellEntry(groupSpellPick), ticked = groupTickedSpells(rows);
-    var toHide = Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && spellKey(e) && !hiddenSpells[spellKey(e)]; });
-    untick.disabled = busy || !Object.keys(groupSpellTicks).length;
-    setTip(untick, busy ? 'Wait until the spells being taught are done.' : untick.disabled ? 'No spell is ticked.' : 'Untick every ticked spell.');
+    var toHide = Object.keys(groupSpellTicks).filter(function (id) { var e = spellEntry(id); return groupSpellTicks[id] && e && listOf(e) === groupSpellList && spellKey(e) && !hiddenSpells[spellKey(e)]; });
+    untick.disabled = busy || !tickedHere().length;
+    setTip(untick, busy ? 'Wait until the spells being taught are done.' : untick.disabled ? 'No ' + word + ' is ticked.' : 'Untick every ticked ' + word + '.');
     // the info pane (top right)
     top.className = 'class-detail spell-pane';
     var preview = document.createElement('div'); preview.id = 'gspell-preview'; preview.className = 'spell-preview'; top.appendChild(preview);
     var para = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; preview.appendChild(e); return e; };
-    if (!pick) para(!spellCatalog.length ? 'No spell tomes found in this load order.' : ticked.length ? 'Click a spell to see what it does.' : 'Pick a spell to see what it does.', 'hint');
+    if (!pick) para(!spellRowsOf(groupSpellList).length ? noneText(groupSpellList) : (ticked.length ? 'Click' : 'Pick') + ' a ' + word + ' to see what it does.', 'hint');
     else {
       var h = document.createElement('h3'); h.textContent = pick.name; preview.appendChild(h);
-      para(pick.level + ' ' + pick.school + ' (skill ' + pick.skill + ') · ' + pick.plugin, 'tag');
+      var power = isPower(pick);
+      para(spellMeta(pick), 'tag');
       para(spellTypeText(pick), 'hint');
       para(pick.desc || 'No description.');
-      para('Base cost ' + pick.cost + ' magicka' + (pick.conc ? ' per second.' : ' per cast.') + ' Each Actor pays its own cost (its skill and perks).', 'cost');
+      if (!power) para('Base cost ' + pick.cost + ' magicka' + (pick.conc ? ' per second.' : ' per cast.') + ' Each Actor pays its own cost (its skill and perks).', 'cost');
+      listNotes(pick, 'an Actor').forEach(function (t) { para(t, 'hint'); });
       var knowers = rows.filter(function (r) { return knowsSpell(r, pick.id); });
       para(knowers.length ? 'Known by ' + knowers.length + ' of the ' + rows.length + ' selected: ' + knowers.map(function (r) { return slotName(r.index); }).join(', ') + '.' : 'None of the selected Actors knows it.', 'hint');
-      var low = rows.filter(function (r) { var sk = npcSkill(r, pick.school); return sk !== null && sk < pick.skill; });
+      var low = power ? [] : rows.filter(function (r) { var sk = npcSkill(r, pick.school); return sk !== null && sk < pick.skill; });
       if (low.length) para('Needs ' + pick.school + ' ' + pick.skill + ' to cast it in combat: ' + low.map(function (r) { return slotName(r.index) + ' (' + npcSkill(r, pick.school) + ')'; }).join(', ') + ' can learn it now and start using it once the skill gets there.', 'hint');
-      if (pick.ai) para('NPCs rarely or never cast this kind of spell in combat.', 'hint');
+      if (pick.ai && !power) para('NPCs rarely or never cast this kind of spell in combat.', 'hint');
     }
     var tools = document.createElement('div'); tools.className = 'spell-side-tools'; top.appendChild(tools);
-    var hide = button(toHide.length ? 'Hide ' + toHide.length + ' spell' + plural(toHide.length) : pick ? 'Hide ' + pick.name : 'Hide spell', busy || (!toHide.length && !(pick && spellKey(pick))), function () {
+    var hide = button(toHide.length ? 'Hide ' + toHide.length + ' ' + word + plural(toHide.length) : pick ? 'Hide ' + pick.name : 'Hide ' + word, busy || (!toHide.length && !(pick && spellKey(pick))), function () {
       var ids = toHide.length ? toHide : [pick.id];
       var n = ids.filter(function (id) { return hideSpell(id, true); }).length;
-      groupSpellTicks = {};
-      addResult(n + ' spell' + (n === 1 ? ' is' : 's are') + ' hidden from the spell lists. Hidden spells… brings ' + (n === 1 ? 'it' : 'them') + ' back.');
+      tickedHere().forEach(function (id) { delete groupSpellTicks[id]; });
+      addResult(n + ' ' + word + (n === 1 ? ' is' : 's are') + ' hidden from the spell lists. Hidden spells… brings ' + (n === 1 ? 'it' : 'them') + ' back.');
       renderGroupEdit();
     });
     hide.id = 'gspell-hide-ticked'; hide.className = 'quiet'; setTip(hide, 'Hide the ticked (or picked) spells from every spell list (nothing changes on any Actor).'); tools.appendChild(hide);
@@ -1486,7 +1513,7 @@
     var hiddenBtn = button('Hidden spells…' + (hiddenN ? ' (' + hiddenN + ')' : ''), busy, function () { openHiddenSpells('group'); });
     hiddenBtn.id = 'gspell-hidden-list'; hiddenBtn.className = 'quiet'; setTip(hiddenBtn, 'The spells you hid; unhide them here.'); tools.appendChild(hiddenBtn);
     ticksButton(byId('apply-gspells'), 'gspell-teach', 'Teach ' + slots.length + ':', ticked.length, busy || !slots.length, function () { groupTeach(ticked, selectedSlots(), true); },
-      ' to the ' + slots.length + ' selected Actor' + plural(slots.length));
+      ' to the ' + slots.length + ' selected Actor' + plural(slots.length), groupSpellList);
   }
   var SKILL_SHORT = ['1H', '2H', 'Arch', 'Block', 'Smith', 'HvyA', 'LtA', 'Pick', 'Lock', 'Sneak', 'Alch', 'Speech', 'Alt', 'Conj', 'Dest', 'Ill', 'Rest', 'Ench'];
   function renderGroupStats(slots, target) {
@@ -2069,7 +2096,7 @@
     window.npcbCommand(envelope(verb, slot, text));
     if (verb === 'personality' || verb === 'survival' || STAYS_OPEN[verb]) {
       byId('feedback').textContent = 'Working…'; renderDetails();
-    } else if (verb === 'teachspell' || verb === 'removespell') {
+    } else if (verb === 'teachspell' || verb === 'removespell' || verb === 'cleareffect') {
       if (!(runner && runner.spells)) byId('spells-feedback').textContent = 'Working…'; // 0.7.79: a batch keeps its lines
       spellListKey = ''; renderSpells(); renderDetails();
     } else if (!QUIET[verb]) {
@@ -2163,6 +2190,7 @@
     // 0.7.131 (item 94): Known spells shows the same pane (the clicked spell's info); Hide spell / Hidden spells only on Teach.
     byId('spell-pane').hidden = t !== 'spells';
     document.querySelector('#spell-pane .spell-side-tools').hidden = !teach;
+    byId('effects-tools').hidden = !(t === 'spells' && spellView === 'effects');
     byId('npc-apply').hidden = byId('apply-spells').hidden = !teach; byId('apply-gspells').hidden = true;
     var top = t === 'stats' || t === 'behaviour' || t === 'perks' || t === 'spells' || (picker && !!PAGE_INFO[screen]);
     // The info pane keeps one size and scrolls inside (pickers and Teach spells); spells' Known view has no pane.
@@ -2244,7 +2272,7 @@
   function insideMousePop(el) { var b = mousePop && mousePopBox(); return !!(b && el && b.contains(el)); }
   function popContext() {
     return [screen, selected, npcTab, groupMode, groupTab, raceSlot, raceGroup, classSlot, classGroup, styleSlot, styleGroup, voiceSlot, voiceGroup && voiceGroup.slots, followerSlot, followerGroup,
-      spellSlot, spellView, behaviourEdit ? behaviourEdit.key : ''].join('|');
+      spellSlot, spellView, spellList, groupSpellList, behaviourEdit ? behaviourEdit.key : ''].join('|');
   }
   // ---- list rows ----
   // Every row of a pick list is marked with its list and key. What takes the click and the focus is the row, or its name
@@ -2470,10 +2498,20 @@
     return {notes: o.notes || [], buttons: [go], twice: o.warn || (o.notes || []).length ? null : go};
   }
   function canFlag(flag) { return function (r) { return !!r[flag]; }; }
-  function teachBox(id, slots, run) {
+  function teachBox(id, slots, run) { // run(hand): '' = every hand the spell has
     var e = spellEntry(id); if (!e) return null;
-    return applyBox({verb: 'Teach', name: e.name, slots: slots.length > 1 || groupMode ? slots : null, row: snapshot.slots[slots[0]], can: canFlag('canSpells'), has: function (r) { return knowsSpell(r, id); },
-      already: function (n) { return n === 1 ? slotName(slots[0]) + ' already knows ' + e.name + '.' : 'All ' + n + ' already know ' + e.name + '.'; }, run: run});
+    var one = function (name, hand, has) {
+      return applyBox({verb: 'Teach', name: name, slots: slots.length > 1 || groupMode ? slots : null, row: snapshot.slots[slots[0]], can: canFlag('canSpells'), has: has,
+        already: function (n) { return n === 1 ? slotName(slots[0]) + ' already knows ' + e.name + '.' : 'All ' + n + ' already know ' + e.name + '.'; }, run: function () { run(hand); }});
+    };
+    var all = function (r) { return knowsSpell(r, id); };
+    if (!e.left) return one(e.name, '', all);
+    // 1.1.0-test27: a left-hand and a right-hand version: the hand is picked here. A hand every Actor has is left out; with
+    // one hand left there is one button. A double-click teaches whatever is missing (both hands).
+    var both = one('Both hands', '', all); if (both.why) return both;
+    var hands = spellVersions(e).map(function (v) { return one(HAND_LABEL[v[0]], v[0], function (r) { return knowsVersion(r, e, v); }); }).filter(function (b) { return !b.why; });
+    if (hands.length === 1) return hands[0];
+    return {notes: [], buttons: hands.map(function (b) { return b.buttons[0]; }).concat(both.buttons), twice: both.twice};
   }
   var LISTS = {
     race: {label: 'Change race', asks: true, choose: function (key) { racePicked = key; renderRacePage(); }, box: function (key) {
@@ -2522,8 +2560,8 @@
         return applyBox({verb: 'Save', to: ' for ', later: true, name: RANKS[key], slots: followerGroup, can: function (r) { var s = of(r); return !!s && !s.married && !kid(r); }, none: kids.length ? kidNote(kids) : '', has: function (r) { var s = of(r); return !!s && s.rank === Number(key); },
           already: function (n) { return (n === 1 ? 'Already ' : 'All ' + n + ' are already ') + RANKS[key] + '.'; }, run: function () { setFollowerRank(Number(key)); }});
       }},
-    spell: {label: 'Teach spell', choose: function (key) { spellPicked = key; spellListKey = ''; renderSpells(); }, box: function (key) { return teachBox(key, [spellSlot], function () { teachOne(key); }); }},
-    gspell: {label: 'Teach spell', choose: function (key) { groupSpellPick = key; renderGroupEdit(); }, box: function (key) { return teachBox(key, selectedSlots(), function () { groupTeach([key], selectedSlots()); }); }},
+    spell: {label: 'Teach spell', choose: function (key) { spellPicked = key; spellListKey = ''; renderSpells(); }, box: function (key) { return teachBox(key, [spellSlot], function (hand) { teachOne(key, hand); }); }},
+    gspell: {label: 'Teach spell', choose: function (key) { groupSpellPick = key; renderGroupEdit(); }, box: function (key) { return teachBox(key, selectedSlots(), function (hand) { groupTeach([key], selectedSlots(), false, hand); }); }},
     preset: {label: 'Saved NPC', asks: true, choose: function (key) { presetPicked = key; renderPresetPage(); }, box: function (key) {
       var p = presetById(key), row = snapshot.slots[selected]; if (!p || !row) return null;
       if (changing()) return {why: WAIT};
@@ -2736,17 +2774,85 @@
   var SPELL_CASTING = [['ff', 'Fire and forget'], ['conc', 'Concentration (drains magicka while held)']];
   var SPELL_SORTS = [['school', 'School, then skill needed'], ['name', 'Name'], ['skill', 'Skill needed (low first)'], ['skill-desc', 'Skill needed (high first)'],
     ['cost', 'Magicka cost (low first)'], ['cost-desc', 'Magicka cost (high first)'], ['plugin', 'Mod']];
-  function defaultSpellFilter() { return {sort: 'school', school: '', offLevel: {}, offType: {}, offDel: {}, offCast: {}, castable: false, hideKnown: false, hideRare: false, open: false}; }
+  function defaultSpellFilter() { return {sort: 'school', school: '', offLevel: {}, offType: {}, offDel: {}, offCast: {}, offHand: {}, castable: false, hideKnown: false, hideRare: false, creatures: false, open: false}; }
   var spellFilter = defaultSpellFilter(), spellsHidden = {}, spellQuery = '';
   // 0.7.125 (decision 13): the filters live in Settings.json as one short line (the DLL accepts only A-Z a-z 0-9 , : _ -):
   // so:<sort>,sc:<school>,lv:<levels off>,ty:<types off>,de:<deliveries off>,ca:<castings off>,o:<castable 1, hide known 2,
   // hide rare 4, panel open 8>. Hidden plugins are their own Settings.json list (hideSpellPlugin / unhideSpellPlugin).
+  // 1.1.0-test27: o also has 16 = show creature spells (NPC spells and Powers: rows only creatures have).
+  // 1.1.0-test29: ha:<hands off: left only 1, right only 2, either 4, both at once 8>.
+  var SPELL_LISTS = [
+    {key: 'tome', label: 'Spell tomes', id: 'spells-teach', groupId: 'group-teach', word: 'spell', none: 'No spell tomes found in this load order.', tip: function (who) { return 'Pick spells from the spell tomes to teach ' + who + '.'; }},
+    {key: 'npc', label: 'NPC spells', id: 'spells-npc', groupId: 'group-npc-spells', word: 'spell', none: 'No NPC spells found in this load order.', tip: function (who) { return 'Pick spells other NPCs have in their own record to teach ' + who + '. No spell tome teaches these.'; }},
+    {key: 'power', label: 'Powers', id: 'spells-powers', groupId: 'group-powers', word: 'power', none: 'No powers found in this load order.', tip: function (who) { return 'Pick powers an NPC or a race has to teach ' + who + '.'; }}];
+  function listInfo(kind) { return SPELL_LISTS.filter(function (x) { return x.key === kind; })[0] || SPELL_LISTS[0]; }
+  function listWord(kind) { return listInfo(kind).word; }
+  function noneText(kind) { return listInfo(kind).none; }
+  function noMatchText(kind) { return spellRowsOf(kind).length ? 'No ' + listWord(kind) + ' matches (check the search, filters and Hide plugins\u2026).' : noneText(kind); }
+  function listNow() { return groupMode ? groupSpellList : spellList; }
+  function spellRowsOf(kind) { return kind === 'tome' ? spellCatalog : npcCatalog[kind] || []; }
+  function allSpellRows() { return spellCatalog.concat(npcCatalog.npc, npcCatalog.power); }
+  function isPower(e) { return !!e && (e.kind === 'power' || e.kind === 'lesser'); }
+  function listOf(e) { return isPower(e) ? 'power' : e && e.kind === 'npc' ? 'npc' : 'tome'; }
+  // Every form ID a row stands for leads to the row: a known left-hand Firebolt finds the Firebolt row.
+  function indexSpells() {
+    spellIndex = {};
+    npcCatalog.power.concat(npcCatalog.npc).forEach(function (s) { (s.all || []).forEach(function (id) { spellIndex[id] = s; }); spellIndex[s.id] = s; });
+    spellCatalog.forEach(function (s) { spellIndex[s.id] = s; });
+  }
+  var HAND_LABEL = {L: 'Left hand', R: 'Right hand', LR: 'Left or right hand', E: 'Left or right hand', B: 'Both hands'};
+  // The records a row teaches: [hand, form ID], one, or a left and a right one.
+  function spellVersions(e) { return e.left ? [['L', e.left], ['R', e.right]] : [[e.hand || '', e.id]]; }
+  function hasRecord(row, id) { return knownSpells(row).some(function (k) { return k[0] === id; }); }
+  // The Actor has this record, or another one behind the row for the same hand (a version for either hand covers both).
+  function knowsVersion(row, e, v) {
+    var all = e.all || [];
+    return knownSpells(row).some(function (k) { return k[0] === v[1] || (all.indexOf(k[0]) !== -1 && ((k[8] || '') === v[0] || k[8] === 'E')); });
+  }
+  // 1.1.0-test29 (roadmap 144): the Hand filter's group of a row. A spell tome's spell carries its hand in eq, because
+  // hand means a row with a left and a right version. '' = it has no hand of its own (a few script spells).
+  var SPELL_HANDS = [['L', 'Left hand only'], ['R', 'Right hand only'], ['E', 'Either hand'], ['B', 'Both hands at once']];
+  function handGroup(s) { var h = s.hand || s.eq || ''; return h === 'LR' ? 'E' : h; }
+  function handFilterOn() { return SPELL_HANDS.some(function (h) { return spellFilter.offHand[h[0]]; }); }
+  // 1.1.0-test29 (roadmap 145 b): how long a spell lasts and whether it only works in combat, in plain words.
+  function durationText(sec) {
+    var n = Number(sec) || 0, say = function (v, w) { v = Math.round(v * 10) / 10; return v + ' ' + w + (v === 1 ? '' : 's'); };
+    return n < 120 ? say(n, 'second') : n < 7200 ? say(n / 60, 'minute') : n < 172800 ? say(n / 3600, 'hour') : say(n / 86400, 'day');
+  }
+  function clarityNotes(e) {
+    return [Number(e.dur) ? 'Lasts ' + (Number(e.upto) ? 'up to ' : '') + durationText(e.dur) + '.' : '',
+      Number(e.combat) ? 'Only works in combat: outside a fight an NPC that casts it gets nothing from it.' : ''].filter(Boolean);
+  }
+  function powerKind(kind) { return kind === 'lesser' || kind === 3 ? 'Lesser power' : 'Power, once a day'; }
+  // The line under a row's name (known or not is added by the caller).
+  function spellRowTag(s, cost) {
+    var fight = Number(s.combat) ? ' \u00b7 combat only' : '';
+    if (isPower(s)) return powerKind(s.kind) + ' \u00b7 ' + (s.used || '') + fight;
+    return s.level + ' ' + s.school + ' \u00b7 ' + cost + (s.conc ? ' magicka per second' : ' magicka') + (HAND_LABEL[s.hand] ? ' \u00b7 ' + HAND_LABEL[s.hand] : s.eq === 'B' ? ' \u00b7 ' + HAND_LABEL.B : '') + fight + (Number(s.cre) ? ' \u00b7 only creatures have it' : '');
+  }
+  function spellMeta(e) { return (isPower(e) ? powerKind(e.kind) : e.level + ' ' + e.school + ' (skill ' + e.skill + ')') + ' \u00b7 ' + e.plugin; }
+  // What the info pane adds: for an NPC spell or a power, and (1.1.0-test29) for every spell how long it lasts.
+  function listNotes(e, who) { return clarityNotes(e).concat(ownNotes(e, who)); }
+  function ownNotes(e, who) {
+    if (isPower(e)) return [(e.used ? e.used.charAt(0).toUpperCase() + e.used.slice(1) + '.' : ''), 'Powers cost no magicka and need no skill.', 'NPCs use powers less reliably than spells.'].filter(Boolean);
+    if (e.kind !== 'npc') return e.eq === 'B' ? ['Hand: both hands at once.'] : [];
+    var hand = {L: 'Hand: left only.', R: 'Hand: right only.', E: 'Hand: left or right.', B: 'Hand: both hands at once.',
+      LR: 'Hand: left or right. Teach both and ' + who + ' can cast one from each hand.'}[e.hand];
+    return [hand || '', e.twin ? 'Same main effect as the spell tome ' + e.twin + (Number(e.cheap) ? ', cheaper for an NPC.' : '.') : ''].filter(Boolean);
+  }
+  // "spells", "powers" or "spells and powers", for a list of known entries.
+  function taughtWord(list) {
+    var p = list.filter(function (k) { return Number(k[7]) >= 2; }).length, s = list.length - p;
+    return p && s ? 'spells and powers' : (p ? 'power' : 'spell') + (list.length === 1 ? '' : 's');
+  }
+  function knownName(k) { return k[1] + (Number(k[7]) === 1 && /^[LRB]$/.test(k[8] || '') ? ' (' + HAND_LABEL[k[8]].toLowerCase() + ')' : ''); }
+  var powerSort = 'name'; // Powers has no school, skill or cost to sort by; not kept between openings
   var SPELL_SCHOOLS = ['', 'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration', 'Other'];
   function bitsOf(map, keys, byIndex) { var b = 0; keys.forEach(function (k, i) { if (map[k]) b |= byIndex ? 1 << i : k; }); return b; }
   function encodeSpellFilter(f) {
     return 'so:' + f.sort + ',sc:' + f.school + ',lv:' + bitsOf(f.offLevel, SPELL_LEVELS, true) + ',ty:' + bitsOf(f.offType, SPELL_TYPES.map(function (t) { return t[0]; }), false) +
-      ',de:' + bitsOf(f.offDel, SPELL_DELIVERY.map(function (d) { return d[0]; }), true) + ',ca:' + bitsOf(f.offCast, ['ff', 'conc'], true) +
-      ',o:' + ((f.castable ? 1 : 0) | (f.hideKnown ? 2 : 0) | (f.hideRare ? 4 : 0) | (f.open ? 8 : 0));
+      ',de:' + bitsOf(f.offDel, SPELL_DELIVERY.map(function (d) { return d[0]; }), true) + ',ca:' + bitsOf(f.offCast, ['ff', 'conc'], true) + ',ha:' + bitsOf(f.offHand, SPELL_HANDS.map(function (h) { return h[0]; }), true) +
+      ',o:' + ((f.castable ? 1 : 0) | (f.hideKnown ? 2 : 0) | (f.hideRare ? 4 : 0) | (f.open ? 8 : 0) | (f.creatures ? 16 : 0));
   }
   function decodeSpellFilter(text) {
     var o = pageFields(text), f = defaultSpellFilter();
@@ -2757,7 +2863,8 @@
     SPELL_TYPES.forEach(function (t) { if (n('ty') & t[0]) f.offType[t[0]] = true; });
     SPELL_DELIVERY.forEach(function (d, i) { if (n('de') & (1 << i)) f.offDel[d[0]] = true; });
     ['ff', 'conc'].forEach(function (c, i) { if (n('ca') & (1 << i)) f.offCast[c] = true; });
-    var flags = n('o'); f.castable = !!(flags & 1); f.hideKnown = !!(flags & 2); f.hideRare = !!(flags & 4); f.open = !!(flags & 8);
+    SPELL_HANDS.forEach(function (h, i) { if (n('ha') & (1 << i)) f.offHand[h[0]] = true; });
+    var flags = n('o'); f.castable = !!(flags & 1); f.hideKnown = !!(flags & 2); f.hideRare = !!(flags & 4); f.open = !!(flags & 8); f.creatures = !!(flags & 16);
     return f;
   }
   function saveSpellFilter() { pageSend('spellFilter=' + encodeSpellFilter(spellFilter)); }
@@ -2765,12 +2872,16 @@
   function spellTypes(s) { return Number(s.types) || 512; }
   function spellTypeText(s) {
     var t = spellTypes(s), names = SPELL_TYPES.filter(function (x) { return t & x[0]; }).map(function (x) { return x[1]; });
+    if (isPower(s)) return 'Type: ' + names.join(', ');
     var del = SPELL_DELIVERY.filter(function (x) { return x[0] === spellDelivery(s); })[0];
     return 'Type: ' + names.join(', ') + ' \u00b7 ' + (del ? del[1] : 'Self') + ' \u00b7 ' + (s.conc ? 'Concentration' : 'Fire and forget');
   }
   function activeSpellFilters() {
-    var f = spellFilter, n = 0;
-    [f.offLevel, f.offType, f.offDel, f.offCast].forEach(function (m) { n += Object.keys(m).filter(function (k) { return m[k]; }).length; });
+    var f = spellFilter, n = 0, list = listNow();
+    // Powers has no level, casting, school or "can cast" filter: only what its panel shows counts.
+    if (list === 'power') { [f.offType, f.offDel].forEach(function (m) { n += Object.keys(m).filter(function (k) { return m[k]; }).length; }); return n + (f.hideKnown ? 1 : 0) + (f.creatures ? 1 : 0); }
+    if (list === 'npc' && f.creatures) n++;
+    [f.offLevel, f.offType, f.offDel, f.offCast, f.offHand].forEach(function (m) { n += Object.keys(m).filter(function (k) { return m[k]; }).length; });
     return n + (f.castable ? 1 : 0) + (f.hideKnown ? 1 : 0) + (f.hideRare ? 1 : 0) + (f.school ? 1 : 0);
   }
   // 0.7.79 Hide spell (user 2026-11-19): single spells left out of every spell list, kept by the DLL in Settings.json
@@ -2807,12 +2918,12 @@
     return true;
   }
   // 0.7.88 (user 2026-11-24: "ticked four, only one was hidden"): with spells ticked, Hide hides all of them.
-  function spellsToHide() { return Object.keys(spellTicks).filter(function (id) { var e = spellEntry(id); return spellTicks[id] && e && spellKey(e) && !hiddenSpells[spellKey(e)]; }); }
+  function spellsToHide() { return Object.keys(spellTicks).filter(function (id) { var e = spellEntry(id); return spellTicks[id] && e && listOf(e) === spellList && spellKey(e) && !hiddenSpells[spellKey(e)]; }); }
   function hideTicked() {
     var ids = spellsToHide();
     if (!ids.length) return hideSpell(spellPicked);
     var n = ids.filter(function (id) { return hideSpell(id, true); }).length;
-    byId('spells-feedback').textContent = n + ' spell' + (n === 1 ? ' is' : 's are') + ' hidden from the spell lists. Hidden spells\u2026 brings them back.';
+    byId('spells-feedback').textContent = n + ' ' + listWord(spellList) + (n === 1 ? ' is' : 's are') + ' hidden from the spell lists. Hidden spells\u2026 brings them back.';
     spellListKey = ''; renderSpells();
     return n > 0;
   }
@@ -2826,7 +2937,7 @@
   }
   function hiddenSpellRows() {
     var byKey = {};
-    spellCatalog.forEach(function (s) { var k = spellKey(s); if (k && hiddenSpells[k]) byKey[k] = s; });
+    allSpellRows().forEach(function (s) { var k = spellKey(s); if (k && hiddenSpells[k]) byKey[k] = s; });
     return Object.keys(hiddenSpells).map(function (k) { return {key: k, spell: byKey[k] || null}; })
       .sort(function (a, b) { var x = a.spell ? a.spell.name.toLowerCase() : '~' + a.key, y = b.spell ? b.spell.name.toLowerCase() : '~' + b.key; return x < y ? -1 : x > y ? 1 : 0; });
   }
@@ -2835,7 +2946,7 @@
     if (!rows.some(function (r) { return r.key === hiddenPicked; })) hiddenPicked = '';
     rows.forEach(function (r) {
       var s = r.spell;
-      ul.appendChild(spellItem(s ? s.name : r.key, s ? s.level + ' ' + s.school : 'Not in this load order', function () { hiddenPicked = r.key; hiddenConfirmAll = false; renderHiddenSpells(); }, r.key === hiddenPicked, s ? s.plugin : ''));
+      ul.appendChild(spellItem(s ? s.name : r.key, s ? (isPower(s) ? powerKind(s.kind) : s.level + ' ' + s.school + (s.kind === 'npc' ? ' \u00b7 NPC spell' : '')) : 'Not in this load order', function () { hiddenPicked = r.key; hiddenConfirmAll = false; renderHiddenSpells(); }, r.key === hiddenPicked, s ? s.plugin : ''));
     });
     if (!rows.length) { var li = document.createElement('li'); li.className = 'hint'; li.textContent = 'No hidden spells. Pick or tick a spell in a spell list and press Hide to hide it.'; ul.appendChild(li); }
     var picked = rows.filter(function (r) { return r.key === hiddenPicked; })[0];
@@ -2858,25 +2969,32 @@
   function spellCost(s, single) { var c = single ? costFor(s.id) : undefined; return c === undefined ? s.cost : c; }
   // "Can cast now": school skill at the spell's level and the cost within maximum magicka.
   function canCastNow(row, s, single) {
+    if (isPower(s)) return true;
     var skill = npcSkill(row, s.school), m = magicka(row);
     if (skill !== null && skill < s.skill) return false;
     return !m || spellCost(s, single) <= m.max;
   }
   // rows: the NPC(s) the list is for (one on the Spells tab, the selection in Group Edit).
   function filterSpellList(text, rows) {
-    var f = spellFilter, single = rows.length === 1, q = String(text || '').trim().toLowerCase(), on = 0, out = [], pluginHidden = 0, spellHidden = 0;
+    var f = spellFilter, single = rows.length === 1, q = String(text || '').trim().toLowerCase(), on = 0, out = [], pluginHidden = 0, spellHidden = 0, total = 0, creatures = 0;
+    var list = listNow(), power = list === 'power';
     SPELL_TYPES.forEach(function (t) { if (!f.offType[t[0]]) on |= t[0]; });
-    spellCatalog.forEach(function (s) {
-      if (f.school && s.school !== f.school) return;
+    var byHand = !power && handFilterOn(), handShown = function (s) { var h = handGroup(s); return !!h && !f.offHand[h]; }; // a spell with no hand fits no hand
+    spellRowsOf(list).forEach(function (s) {
+      if (Number(s.cre) && !f.creatures) { creatures++; return; } // 1.1.0-test27: "Show creature spells", off by default
+      total++;
+      if (f.school && !power && s.school !== f.school) return;
       if (q && s.name.toLowerCase().indexOf(q) === -1 && String(s.desc || '').toLowerCase().indexOf(q) === -1) return;
-      if (f.offLevel[s.level] || !(spellTypes(s) & on) || f.offDel[spellDelivery(s)] || f.offCast[s.conc ? 'conc' : 'ff'] || (f.hideRare && s.ai)) return;
+      if (!(spellTypes(s) & on) || f.offDel[spellDelivery(s)]) return;
+      if (!power && (f.offLevel[s.level] || f.offCast[s.conc ? 'conc' : 'ff'] || (f.hideRare && s.ai))) return;
+      if (byHand && !handShown(s)) return;
       if (rows.length && f.hideKnown && rows.every(function (r) { return knowsSpell(r, s.id); })) return;
-      if (rows.length && f.castable && !rows.every(function (r) { return canCastNow(r, s, single); })) return;
+      if (rows.length && f.castable && !power && !rows.every(function (r) { return canCastNow(r, s, single); })) return;
       if (spellsHidden[pluginKey(s.plugin)]) { pluginHidden++; return; }
       if (hiddenSpells[spellKey(s)]) { spellHidden++; return; }
       out.push(s);
     });
-    var mode = f.sort, dir = /-desc$/.test(mode) ? -1 : 1, key = mode.replace('-desc', '');
+    var mode = power ? powerSort : f.sort, dir = /-desc$/.test(mode) ? -1 : 1, key = mode.replace('-desc', '');
     var lower = function (s) { return s.name.toLowerCase(); };
     out.sort(function (a, b) {
       var x = 0, y = 0;
@@ -2887,10 +3005,11 @@
       if (x < y) return -dir; if (x > y) return dir;
       return lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0;
     });
-    return {list: out, pluginHidden: pluginHidden, spellHidden: spellHidden};
+    return {list: out, pluginHidden: pluginHidden, spellHidden: spellHidden, total: total, creatures: creatures};
   }
-  function countText(result, shown) {
-    var t = 'Showing ' + shown + (result.list.length > shown ? ' of ' + result.list.length + ' matching' : '') + ' of ' + spellCatalog.length + ' spells.';
+  function countText(result, shown, list) {
+    var t = 'Showing ' + shown + (result.list.length > shown ? ' of ' + result.list.length + ' matching' : '') + ' of ' + result.total + ' ' + listWord(list) + 's.';
+    if (result.creatures) t += ' ' + result.creatures + ' more only creatures have (Filters\u2026).';
     if (result.pluginHidden) t += ' ' + result.pluginHidden + ' hidden by Hide plugins\u2026';
     if (result.spellHidden) t += ' ' + result.spellHidden + ' hidden by Hide spell (Hidden spells\u2026).';
     return t;
@@ -2898,6 +3017,7 @@
   // Builds the sort and filter controls into host. group: Group Edit wording. refresh: redraw the list.
   function buildSpellFilters(host, prefix, group, getText, setText, refresh, opts) {
     host.textContent = '';
+    var list = listNow(), power = list === 'power', say = function (t) { return power ? t.replace(/spells/g, 'powers').replace(/Spells/g, 'Powers') : t; };
     var f = spellFilter, rebuild = function () { buildSpellFilters(host, prefix, group, getText, setText, refresh, opts); refresh(); };
     var row = document.createElement('div'); row.className = 'spell-filters';
     var search = document.createElement('input'); search.type = 'text'; search.id = prefix + '-search'; search.maxLength = 40; search.autocomplete = 'off'; search.spellcheck = false;
@@ -2908,10 +3028,10 @@
     // shows the next choice, Shift+click the one before, as QSNO's sort button); each is as wide as its longest label.
     { // 0.7.131: Group edit too (parity)
       var cycles = document.createElement('div'); cycles.className = 'cycle-row';
-      cycles.appendChild(cycleButton(prefix + '-school', SPELL_SCHOOLS.map(function (sc) { return [sc, 'School: ' + (sc || 'All')]; }), f.school,
+      if (!power) cycles.appendChild(cycleButton(prefix + '-school', SPELL_SCHOOLS.map(function (sc) { return [sc, 'School: ' + (sc || 'All')]; }), f.school,
         function (v) { f.school = v; saveSpellFilter(); rebuild(); }, 'Which school of magic to list. Click for the next one; right-click (or Shift+click) for the one before.'));
-      cycles.appendChild(cycleButton(prefix + '-sort', SPELL_SORTS.map(function (o) { return [o[0], 'Sort: ' + o[1]]; }), f.sort,
-        function (v) { f.sort = v; saveSpellFilter(); rebuild(); }, 'How the list is sorted. Click for the next order; right-click (or Shift+click) for the one before.'));
+      cycles.appendChild(cycleButton(prefix + '-sort', SPELL_SORTS.filter(function (o) { return !power || o[0] === 'name' || o[0] === 'plugin'; }).map(function (o) { return [o[0], 'Sort: ' + o[1]]; }), power ? powerSort : f.sort,
+        function (v) { if (power) powerSort = v; else { f.sort = v; saveSpellFilter(); } rebuild(); }, 'How the list is sorted. Click for the next order; right-click (or Shift+click) for the one before.'));
       host.appendChild(cycles);
     }
     var bar = document.createElement('div'); bar.className = 'toolbar spell-filter-bar';
@@ -2933,9 +3053,9 @@
       hide.textContent = 'Hide plugins\u2026' + (h ? ' (' + h + ' hidden)' : '');
       clear.disabled = !n;
       // 0.7.129: item 78 gap (these had no tip)
-      setTip(more, f.open ? 'Hide the filters.' : 'Filter by level, type, delivery and casting, or show only spells it can cast.');
+      setTip(more, f.open ? 'Hide the filters.' : power ? 'Filter by type and delivery.' : 'Filter by level, type, delivery, casting and hand, or show only spells it can cast.');
       setTip(clear, n ? 'Turn every filter off (the sort stays).' : 'No filter is on.');
-      setTip(hide, 'Pick plugins whose spells are left out of the list, for every Actor.');
+      setTip(hide, 'Pick plugins whose spells and powers are left out of the lists, for every Actor.');
     }
     labels();
     var panel = document.createElement('div'); panel.className = 'spell-filter-panel'; panel.id = prefix + '-panel'; panel.hidden = !f.open;
@@ -2955,18 +3075,21 @@
       on.onclick = function () { items.forEach(function (it) { delete off[it[0]]; }); saveSpellFilter(); rebuild(); };
       var none = document.createElement('button'); none.className = 'quiet'; none.textContent = 'All off';
       none.onclick = function () { items.forEach(function (it) { off[it[0]] = true; }); saveSpellFilter(); rebuild(); };
+      setTip(on, 'Show every ' + title.toLowerCase() + '.'); setTip(none, 'Hide every ' + title.toLowerCase() + '; then light the ones you want.');
       all.appendChild(on); all.appendChild(none); line.appendChild(all);
       panel.appendChild(line);
     };
-    tickRow('Level', SPELL_LEVELS.map(function (l) { return [l]; }), f.offLevel);
+    if (!power) tickRow('Level', SPELL_LEVELS.map(function (l) { return [l]; }), f.offLevel);
     tickRow('Type', SPELL_TYPES, f.offType);
     tickRow('Delivery', SPELL_DELIVERY, f.offDel);
-    tickRow('Casting', SPELL_CASTING, f.offCast);
+    if (!power) tickRow('Casting', SPELL_CASTING, f.offCast);
+    if (!power) tickRow('Hand', SPELL_HANDS, f.offHand);
     var onlyChips = [];
     [['castable', group ? 'Spells every selected NPC can cast now (skill and magicka)' : 'Spells this NPC can cast now (skill and magicka)'],
       ['hideKnown', group ? 'Hide spells every selected NPC knows' : 'Hide spells it already knows'],
-      ['hideRare', 'Hide spells NPCs rarely cast']].forEach(function (it) {
-      var c = chip(it[1], !!f[it[0]], function () {
+      ['hideRare', 'Hide spells NPCs rarely cast'], ['creatures', 'Show creature spells']].forEach(function (it) {
+      if ((power && (it[0] === 'castable' || it[0] === 'hideRare')) || (list === 'tome' && it[0] === 'creatures')) return;
+      var c = chip(say(it[1]), !!f[it[0]], function () {
         f[it[0]] = !f[it[0]]; c.className = 'chip' + (f[it[0]] ? ' on' : ''); c.setAttribute('aria-pressed', f[it[0]] ? 'true' : 'false');
         saveSpellFilter(); labels(); refresh();
       }, prefix + '-' + it[0]);
@@ -3005,15 +3128,16 @@
   }
   function spellPlugins() {
     var seen = {}, list = [];
-    spellCatalog.forEach(function (s) { var k = pluginKey(s.plugin); if (!seen[k]) { seen[k] = {key: k, label: s.plugin || '(no plugin)', count: 0}; list.push(seen[k]); } seen[k].count++; });
+    allSpellRows().forEach(function (s) { var k = pluginKey(s.plugin); if (!seen[k]) { seen[k] = {key: k, label: s.plugin || '(no plugin)', count: 0}; list.push(seen[k]); } seen[k].count++; });
     Object.keys(spellsHidden).forEach(function (k) { if (spellsHidden[k] && !seen[k]) { seen[k] = {key: k, label: hiddenPluginLabel(k), count: 0}; list.push(seen[k]); } });
     list.sort(function (a, b) { return a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1; });
     return list;
   }
   var SCHOOL_AV = {Alteration: 0, Conjuration: 1, Destruction: 2, Illusion: 3, Restoration: 4};
-  function spellEntry(id) { return spellCatalog.filter(function (s) { return s.id === id; })[0]; }
+  function spellEntry(id) { return spellIndex[id]; }
   function knownSpells(row) { return row && row.spells && Array.isArray(row.spells.known) ? row.spells.known : []; }
-  function knowsSpell(row, id) { return knownSpells(row).some(function (k) { return k[0] === id; }); }
+  // For a row with a left and a right version: both.
+  function knowsSpell(row, id) { var e = spellEntry(id); return e ? spellVersions(e).every(function (v) { return knowsVersion(row, e, v); }) : hasRecord(row, id); }
   function npcSkill(row, school) {
     var i = SCHOOL_AV[school], skills = row && row.spells ? row.spells.skills : null;
     return i === undefined || !skills || skills.length !== 5 ? null : skills[i];
@@ -3068,12 +3192,20 @@
     }
     return true;
   }
-  function tickedSpells(row) { return Object.keys(spellTicks).filter(function (id) { return spellTicks[id] && spellEntry(id) && !hiddenSpells[spellKey(spellEntry(id))] && !knowsSpell(row, id); }); }
-  function teachOne(id) {
+  function tickedSpells(row) { return Object.keys(spellTicks).filter(function (id) { var e = spellEntry(id); return spellTicks[id] && e && listOf(e) === spellList && !hiddenSpells[spellKey(e)] && !knowsSpell(row, id); }); }
+  // The records still to teach for a row: those of one hand, or (hand '') of every hand it has.
+  function toTeach(row, id, hand) {
+    var e = spellEntry(id);
+    return spellVersions(e).filter(function (v) { return (!hand || v[0] === hand) && !knowsVersion(row, e, v); }).map(function (v) { return v[1]; });
+  }
+  function teachOne(id, hand) {
     var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null;
     if (!canTeach(row, id)) return false;
+    var ids = toTeach(row, id, hand);
+    if (!ids.length) return false;
     spellPicked = id; spellBatchLines = [];
-    return send('teachspell', spellSlot, id);
+    if (ids.length > 1) return teachRecords(ids, 'Teach ' + spellEntry(id).name + ' (both hands)', [id]);
+    return send('teachspell', spellSlot, ids[0]);
   }
   function teachTicked() {
     var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null;
@@ -3081,14 +3213,19 @@
     var ids = tickedSpells(row);
     if (!ids.length) return false;
     if (ids.length === 1) { delete spellTicks[ids[0]]; return teachOne(ids[0]); }
+    var records = []; ids.forEach(function (id) { records = records.concat(toTeach(row, id, '')); });
+    return teachRecords(records, 'Teach ' + ids.length + ' ' + listWord(spellList) + 's', ids);
+  }
+  // Teaches records (form IDs) one after another; rows: the list rows they came from, whose ticks go afterwards.
+  function teachRecords(records, title, rows) {
     spellBatchLines = [];
     var report = function (text, cls) {
       if (cls === 'head') return;
       if (isRefusal(text)) spellBatchLines.push(text); byId('spells-feedback').textContent = spellBatchLines.join('\n'); // 0.7.129: only what was refused
     };
     var slot = spellSlot;
-    runBatch('Teach ' + ids.length + ' spells', ids.map(function (id) { return {verb: 'teachspell', slot: slot, text: id}; }), function () {
-      spellTicks = {}; spellListKey = ''; requestCosts(); renderSpells();
+    runBatch(title, records.map(function (id) { return {verb: 'teachspell', slot: slot, text: id}; }), function () {
+      rows.forEach(function (id) { delete spellTicks[id]; }); spellListKey = ''; requestCosts(); renderSpells();
     }, {report: report, progress: 'spells-progress', spells: true});
     spellListKey = ''; renderSpells();
     return true;
@@ -3097,7 +3234,8 @@
   // Single removespell commands through the same queue as teaching (the DLL's existing Remove; no controller change).
   // 1.1.0-test17: the normal question at the mouse (it was a Yes / No strip above the table).
   function unlearnable(row) { return knownSpells(row).filter(function (k) { return k[2]; }); }
-  // 1.1.0-test17 (user 2026-12-12): Actor Builder teaches from spell tomes, so a spell without one is gone for good.
+  // 1.1.0-test17 (user 2026-12-12): a spell in none of the lists (spell tomes; 1.1.0-test27: NPC spells and powers too)
+  // is gone for good.
   function noTome(id) { return spellCatalog.length > 0 && !spellEntry(id); }
   // The red line for a list of spells about to go: how many can't be taught again ('' = all can).
   function noTomeNote(ids) {
@@ -3110,15 +3248,15 @@
     var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null, list = row ? unlearnable(row) : [], n = list.length;
     if (!n || pending || runner || !row.canSpells) return;
     var note = noTomeNote(list.map(function (k) { return k[0]; })), again = list.filter(function (k) { return !noTome(k[0]); }).length, stay = knownSpells(row).length - n;
-    groupConfirm('Remove all ' + n + ' taught spell' + (n === 1 ? '' : 's') + ' from ' + (row.name || 'this Actor') + '?',
-      (!again ? '' : 'There is no undo, but you can teach ' + (again === n ? (n === 1 ? 'it' : 'them') : 'the other' + (again === 1 ? '' : 's')) + ' again on Teach spells. ') +
-      (stay ? stay + ' spell' + (stay === 1 ? '' : 's') + ' from its own record or another mod stay' + (stay === 1 ? 's.' : '.') : ''),
+    groupConfirm('Remove all ' + n + ' taught ' + taughtWord(list) + ' from ' + (row.name || 'this Actor') + '?',
+      (!again ? '' : 'There is no undo, but you can teach ' + (again === n ? (n === 1 ? 'it' : 'them') : 'the other' + (again === 1 ? '' : 's')) + ' again from the spell lists. ') +
+      (stay ? stay + ' ' + taughtWord(knownSpells(row).filter(function (k) { return !k[2]; })) + ' from its own record, its race or another mod stay' + (stay === 1 ? 's.' : '.') : ''),
       note, function () { unlearnAll(); }, 'Yes, remove ' + n, '');
   }
   function removeSpell(id, name) {
     var slot = spellSlot, who = snapshot.slots[slot].name || 'this Actor', run = function () { send('removespell', slot, id); };
     if (!noTome(id)) { run(); return; }
-    groupConfirm('Remove ' + name + ' from ' + who + '?', 'It is not in the Teach spells list.', 'Actor Builder cannot teach ' + name + ' again.', run, 'Remove', '');
+    groupConfirm('Remove ' + name + ' from ' + who + '?', 'It is in none of the spell lists.', 'Actor Builder cannot teach ' + name + ' again.', run, 'Remove', '');
   }
   function unlearnAll() {
     var row = snapshot && spellSlot >= 0 ? snapshot.slots[spellSlot] : null;
@@ -3142,27 +3280,31 @@
     var target = byId('spell-preview'); target.textContent = '';
     var entry = spellEntry(spellPicked);
     var none = tickedSpells(row);
-    ticksButton(byId('apply-spells'), 'spell-preview-teach', 'Teach:', none.length, pending || !!runner || !row.canSpells, function () { teachTicked(); }, ' to ' + (row.name || 'this Actor'));
+    ticksButton(byId('apply-spells'), 'spell-preview-teach', 'Teach:', none.length, pending || !!runner || !row.canSpells, function () { teachTicked(); }, ' to ' + (row.name || 'this Actor'), spellList);
     if (!entry) {
       var p = document.createElement('p'); p.className = 'hint';
-      p.textContent = !spellCatalog.length ? 'No spell tomes found in this load order.' : none.length ? 'Click a spell to see what it does.' : 'Pick a spell to see what it does.';
+      p.textContent = !spellRowsOf(spellList).length ? noneText(spellList) : (none.length ? 'Click' : 'Pick') + ' a ' + listWord(spellList) + ' to see what it does.';
       target.appendChild(p);
       return;
     }
     var h = document.createElement('h3'); h.textContent = entry.name; target.appendChild(h);
-    var meta = document.createElement('p'); meta.className = 'tag'; meta.textContent = entry.level + ' ' + entry.school + ' (skill ' + entry.skill + ') · ' + entry.plugin; target.appendChild(meta);
-    var kind = document.createElement('p'); kind.className = 'hint'; kind.textContent = spellTypeText(entry); target.appendChild(kind);
-    var desc = document.createElement('p'); desc.textContent = entry.desc || 'No description.'; target.appendChild(desc);
-    var cost = document.createElement('p'); cost.className = 'cost'; cost.textContent = costText(row, entry); target.appendChild(cost);
-    var notes = [], note = skillNote(row, entry);
-    if (note) notes.push(note);
-    if (entry.ai) notes.push('NPCs rarely or never cast this kind of spell in combat.');
-    notes.forEach(function (n) { var e = document.createElement('p'); e.className = 'hint'; e.textContent = n; target.appendChild(e); });
+    describeSpell(target, row, entry);
+  }
+  // A spell's or power's lines in an Actor's info pane, under its name.
+  function describeSpell(target, row, entry) {
+    var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; target.appendChild(e); };
+    p(spellMeta(entry), 'tag'); p(spellTypeText(entry), 'hint'); p(entry.desc || 'No description.');
+    if (!isPower(entry)) p(costText(row, entry), 'cost');
+    listNotes(entry, row.name || 'this Actor').forEach(function (t) { p(t, 'hint'); });
+    if (isPower(entry)) return;
+    var note = skillNote(row, entry); if (note) p(note, 'hint');
+    if (entry.ai) p('NPCs rarely or never cast this kind of spell in combat.', 'hint');
   }
   // 0.7.131 (item 95): a known spell's School / Tier / Magicka cells. Spell tome spells use the catalog; any other spell
   // the DLL's own fields (school and tier of its costliest effect, since 0.7.131) and its cost for this Actor.
   var spellKnownPicked = '';
   function knownColumns(k) {
+    if (Number(k[7]) >= 2) return {school: '\u2014', tier: powerKind(Number(k[7])), cost: '\u2014', conc: false}; // 1.1.0-test27 powers
     var entry = spellEntry(k[0]), c = costFor(k[0]), conc = entry ? !!entry.conc : k[6] === 1 || k[6] === '1';
     return {school: entry ? entry.school : k[4] || '\u2014', tier: entry ? entry.level : k[5] || '\u2014',
       cost: c !== undefined ? c + (conc ? ' per second' : '') : entry ? entry.cost + (conc ? ' per second' : '') : '\u2014', conc: conc};
@@ -3173,20 +3315,56 @@
     var p = function (text, cls) { var e = document.createElement('p'); if (cls) e.className = cls; e.textContent = text; target.appendChild(e); return e; };
     if (!k) { p(knownSpells(row).length ? 'Click a spell to see what it does.' : 'No spells to show.', 'hint'); return; }
     var entry = spellEntry(k[0]), col = knownColumns(k);
-    var h = document.createElement('h3'); h.textContent = k[1]; target.appendChild(h);
-    if (entry) {
-      p(entry.level + ' ' + entry.school + ' (skill ' + entry.skill + ') · ' + entry.plugin, 'tag');
-      p(spellTypeText(entry), 'hint');
-      p(entry.desc || 'No description.');
-      p(costText(row, entry), 'cost');
-      var note = skillNote(row, entry); if (note) p(note, 'hint');
-      if (entry.ai) p('NPCs rarely or never cast this kind of spell in combat.', 'hint');
-    } else {
+    var h = document.createElement('h3'); h.textContent = knownName(k); target.appendChild(h);
+    if (entry) describeSpell(target, row, entry);
+    else if (Number(k[7]) >= 2) { p(col.tier, 'tag'); p('In none of the spell lists, so Actor Builder has no description for it.', 'hint'); }
+    else {
       p(col.tier + ' ' + col.school + (col.conc ? ' · concentration' : ''), 'tag');
       if (col.cost !== '\u2014') p('Costs ' + (row.name || 'this Actor') + ' ' + col.cost.replace(' per second', '') + ' magicka ' + (col.conc ? 'per second.' : 'per cast.'), 'cost');
-      p('Not a spell tome spell, so Actor Builder has no description for it.', 'hint');
+      p('In none of the spell lists, so Actor Builder has no description for it.', 'hint');
     }
-    p(k[2] ? 'Taught in game (by Actor Builder, the console or a mod): Remove takes it away.' : 'From ' + (row.name || 'this Actor') + '\u2019s own record or another mod: Actor Builder cannot remove it.', 'hint');
+    p(k[2] ? 'Taught in game (by Actor Builder, the console or a mod): Remove takes it away.' : 'From ' + (row.name || 'this Actor') + '\u2019s ' + (Number(k[7]) >= 2 ? 'race, ' : '') + 'own record or another mod: Actor Builder cannot remove it.', 'hint');
+  }
+  // ---- 1.1.0-test29 (roadmap 143) Active effects: [spell id, name, effects, seconds left, caster, asleep, mod, description] ----
+  var effectPicked = '';
+  function activeEffects(row) { return row && row.spells && Array.isArray(row.spells.effects) ? row.spells.effects : []; }
+  function leftText(sec) {
+    var n = Math.max(0, Math.round(Number(sec) || 0)), m = Math.floor(n / 60), h = Math.floor(n / 3600);
+    return n < 60 ? n + ' s' : n < 3600 ? m + ' min' + (n % 60 ? ' ' + n % 60 + ' s' : '') : n < 172800 ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : Math.round(n / 86400) + ' days';
+  }
+  function castBy(e) { return e[4] === 'unknown' ? 'unknown' : e[4] || 'itself'; }
+  function effectMod(e) { return e[6] || 'made in game'; } // the plugin the spell is from
+  function clearEffect(id) { return send('cleareffect', spellSlot, id); }
+  function renderEffects(row) {
+    var body = byId('spells-effects-list'), list = activeEffects(row), who = row.name || 'this Actor'; body.textContent = '';
+    if (!list.some(function (e) { return e[0] === effectPicked; })) effectPicked = '';
+    if (!list.length) {
+      var none = document.createElement('tr'), td = document.createElement('td'); td.colSpan = 5; td.className = 'hint';
+      td.textContent = 'Nothing is running on ' + who + '. A spell, power or shout that lasts a while shows here until it ends.'; none.appendChild(td); body.appendChild(none);
+    }
+    list.forEach(function (e) {
+      var tr = document.createElement('tr'); tr.className = (e[0] === effectPicked ? 'selected' : '') + (Number(e[5]) ? ' asleep' : '');
+      tr.onclick = function () { effectPicked = e[0]; renderSpells(); };
+      var cell = function (text) { var c = document.createElement('td'); c.textContent = text; tr.appendChild(c); return c; };
+      var name = cell(e[1]), parts = e[2] && e[2] !== e[1] ? e[2] : '';
+      if (parts) { var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = parts; name.appendChild(tag); }
+      cell(effectMod(e)); // 1.1.0-test30 (item 151): which mod it comes from
+      cell(castBy(e)); cell(leftText(e[3]) + (Number(e[5]) ? ' (asleep)' : ''));
+      var rm = button('Remove', pending || !!runner || !row.canSpells, function (event) { if (event) event.stopPropagation(); clearEffect(e[0]); });
+      rm.id = 'effect-remove-' + e[0]; setTip(rm, 'End ' + e[1] + ' on ' + who + ' when you close the menu.'); cell('').appendChild(rm);
+      setTip(tr, 'Click to see what ' + e[1] + ' does.');
+      body.appendChild(tr);
+    });
+    var target = byId('spell-preview'); target.textContent = '';
+    var p = function (text, cls) { var el = document.createElement('p'); if (cls) el.className = cls; el.textContent = text; target.appendChild(el); };
+    var pick = list.filter(function (e) { return e[0] === effectPicked; })[0];
+    if (!pick) { p(list.length ? 'Click an effect to see what it does.' : 'No effects to show.', 'hint'); return; }
+    var h = document.createElement('h3'); h.textContent = pick[1]; target.appendChild(h);
+    p('Active effect \u00b7 from ' + effectMod(pick), 'tag');
+    p(pick[7] || 'No description.');
+    if (pick[2]) p('Effects: ' + pick[2] + '.', 'hint');
+    p('Cast by ' + (pick[4] === 'unknown' ? 'someone who is gone' : pick[4] || who + ' itself') + '. Time left: ' + leftText(pick[3]) + '.', 'hint');
+    if (Number(pick[5])) p('Asleep: it does nothing right now, because a condition of it is not met.', 'hint');
   }
   function renderSpells() {
     if (byId('spells').hidden || !snapshot || spellSlot < 0) return;
@@ -3195,34 +3373,52 @@
     byId('spells-magicka').textContent = ''; // 0.7.129 (item 83, pic 7): no "has X / Y magicka" line (Overview shows it)
     byId('spells-known-view').hidden = spellView !== 'known';
     byId('spells-teach-view').hidden = spellView !== 'teach';
-    byId('spells-teach').className = spellView === 'teach' ? 'active' : ''; // 0.7.128: left column, the lit one is open
+    byId('spells-effects-view').hidden = spellView !== 'effects';
+    SPELL_LISTS.forEach(function (x) { // 0.7.128: left column, the lit one is open
+      var b = byId(x.id);
+      b.className = spellView === 'teach' && spellList === x.key ? 'active' : '';
+      setTip(b, pending || !row.canSpells ? 'Teaching is not possible right now.' : x.tip(row.name || 'this Actor'));
+      b.disabled = pending || !row.canSpells;
+    });
     byId('spells-back').className = spellView === 'known' ? 'active' : '';
-    setTip(byId('spells-back'), 'The spells ' + (row.name || 'this Actor') + ' knows now; taught ones can be removed.');
-    setTip(byId('spells-teach'), pending || !row.canSpells ? 'Teaching is not possible right now.' : 'Pick spells to teach ' + (row.name || 'this Actor') + '.');
-    byId('spells-teach').disabled = pending || !row.canSpells;
+    var running = activeEffects(row).length, fx = byId('spells-effects'), wipe = byId('effects-clear');
+    fx.textContent = 'Active effects' + (running ? ' (' + running + ')' : ''); fx.className = spellView === 'effects' ? 'active' : '';
+    setTip(fx, 'Spells, powers and shouts running on ' + (row.name || 'this Actor') + ' now; each can be ended early.');
+    wipe.disabled = pending || !!runner || !row.canSpells || !running;
+    setTip(wipe, running ? 'End every effect in this list on ' + (row.name || 'this Actor') + ', summons too, when you close the menu. Always-on effects stay.' : 'Nothing is running that could be ended.');
+    setTip(byId('spells-back'), 'The spells and powers ' + (row.name || 'this Actor') + ' knows now; taught ones can be removed.');
     var canUnlearn = unlearnable(row);
     byId('spells-unlearn').hidden = spellView !== 'known';
     byId('spells-unlearn').disabled = pending || !!runner || !row.canSpells || !canUnlearn.length;
-    setTip(byId('spells-unlearn'), canUnlearn.length ? 'Remove every spell ' + (row.name || 'this NPC') + ' learned in game' : 'No spells learned in game to remove');
+    setTip(byId('spells-unlearn'), canUnlearn.length ? 'Remove every spell and power ' + (row.name || 'this NPC') + ' learned in game' : 'No spells learned in game to remove');
+    if (spellView === 'effects') { renderEffects(row); return; }
     if (spellView === 'known') {
       // 0.7.131 (items 94, 95, user 0827: "separated into columns", and a click shows the spell's info top right like
       // Teach spells): Spell | School | Tier | Magicka | Remove (or where it comes from).
       var known = byId('spells-known'); known.textContent = '';
       var list = knownSpells(row);
-      if (spellKnownPicked && !knowsSpell(row, spellKnownPicked)) spellKnownPicked = '';
-      if (!list.length) { var none = document.createElement('tr'), td0 = document.createElement('td'); td0.colSpan = 5; td0.className = 'hint'; td0.textContent = 'No spells. Use Teach spells… to add some.'; none.appendChild(td0); known.appendChild(none); }
-      list.forEach(function (k) {
+      if (spellKnownPicked && !hasRecord(row, spellKnownPicked)) spellKnownPicked = '';
+      // 1.1.0-test27: under headings Spells, NPC spells and Powers; a heading shows only when it has something, and plain
+      // spells alone need none.
+      var sections = [['Spells', 0, 0], ['NPC spells', 1, 1], ['Powers', 2, 3]].map(function (s) { return {title: s[0], rows: list.filter(function (k) { var n = Number(k[7]) || 0; return n >= s[1] && n <= s[2]; })}; });
+      var headed = sections[1].rows.length + sections[2].rows.length > 0;
+      var starts = [], sorted = []; sections.forEach(function (s) { if (headed && s.rows.length) starts[sorted.length] = s.title; sorted = sorted.concat(s.rows); });
+      list = sorted;
+      if (!list.length) { var none = document.createElement('tr'), td0 = document.createElement('td'); td0.colSpan = 5; td0.className = 'hint'; td0.textContent = 'No spells. Use Spell tomes, NPC spells or Powers to add some.'; none.appendChild(td0); known.appendChild(none); }
+      list.forEach(function (k, at) {
+        if (starts[at]) { var head = document.createElement('tr'), htd = document.createElement('td'); head.className = 'known-head'; htd.colSpan = 5; htd.textContent = starts[at]; head.appendChild(htd); known.appendChild(head); }
         var tr = document.createElement('tr'); tr.className = k[0] === spellKnownPicked ? 'selected' : '';
         tr.onclick = function () { spellKnownPicked = k[0]; renderSpells(); };
         var cell = function (text) { var td = document.createElement('td'); td.textContent = text; tr.appendChild(td); return td; };
         var col = knownColumns(k);
-        cell(k[1]); cell(col.school); cell(col.tier); cell(col.cost);
+        var nameCell = cell(k[1]); cell(col.school); cell(col.tier); cell(col.cost);
+        if (Number(k[7]) === 1 && HAND_LABEL[k[8]]) { var ht = document.createElement('span'); ht.className = 'tag'; ht.textContent = HAND_LABEL[k[8]]; nameCell.appendChild(ht); }
         var act = cell('');
         if (k[2]) {
-          var rm = button('Remove', pending || !row.canSpells, function (event) { if (event) event.stopPropagation(); removeSpell(k[0], k[1]); });
+          var rm = button('Remove', pending || !row.canSpells, function (event) { if (event) event.stopPropagation(); removeSpell(k[0], knownName(k)); });
           rm.id = 'spell-remove-' + k[0];
-          setTip(rm, 'Remove ' + k[1] + ' from ' + (row.name || 'this Actor') + (noTome(k[0]) ? ' (asks first: Actor Builder cannot teach it again).' : '.')); act.appendChild(rm);
-        } else { var t = document.createElement('span'); t.className = 'tag'; t.textContent = 'from record / another mod'; act.appendChild(t); }
+          setTip(rm, 'Remove ' + knownName(k) + ' from ' + (row.name || 'this Actor') + (noTome(k[0]) ? ' (asks first: Actor Builder cannot teach it again).' : '.')); act.appendChild(rm);
+        } else { var t = document.createElement('span'); t.className = 'tag'; t.textContent = Number(k[7]) >= 2 ? 'from race / record / another mod' : 'from record / another mod'; act.appendChild(t); }
         setTip(tr, 'Click to see what ' + k[1] + ' does.');
         known.appendChild(tr);
       });
@@ -3230,24 +3426,27 @@
       return;
     }
     if (byId('spell-search')) spellQuery = byId('spell-search').value;
+    var word = listWord(spellList);
+    byId('spell-teach-hint').firstChild.nodeValue = 'Click a ' + word + ' for its Teach button at the mouse, or double-click it to teach it; tick several to teach them all at once. ';
     var result = filterSpellList(spellQuery, [row]), matches = result.list;
-    var key = [spellSlot, spellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length, JSON.stringify(spellTicks), !!runner, spellPicked, pending, spellCatalog.length, spellCosts ? spellCosts.slot + ':' + spellCosts.at : '',
+    var key = [spellList, powerSort, spellSlot, spellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length, JSON.stringify(spellTicks), !!runner, spellPicked, pending, spellRowsOf(spellList).length, spellCosts ? spellCosts.slot + ':' + spellCosts.at : '',
       knownSpells(row).map(function (k) { return k[0]; }).join(','), m ? m.max : ''].join('|');
     if (key !== spellListKey) {
       spellListKey = key;
       var ul = byId('spell-catalog'), scroll = ul.scrollTop; ul.textContent = '';
       // 0.7.125 (A19): the whole list, drawn in parts of 150 as it scrolls (was: the first 250 only).
-      var partKey = [spellSlot, spellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length].join('|');
+      var partKey = [spellList, powerSort, spellSlot, spellQuery, JSON.stringify(spellFilter), JSON.stringify(spellsHidden), Object.keys(hiddenSpells).length].join('|');
       drawInParts(ul, 'spell-catalog', partKey, matches, function (s) {
         var c = costFor(s.id);
-        var tag = (knowsSpell(row, s.id) ? 'Known · ' : '') + s.level + ' ' + s.school + ' · ' + (c !== undefined ? c : s.cost) + (s.conc ? ' magicka per second' : ' magicka');
+        var have = s.left ? spellVersions(s).filter(function (v) { return knowsVersion(row, s, v); }) : []; // one hand of two
+        var tag = (knowsSpell(row, s.id) ? 'Known · ' : have.length ? HAND_LABEL[have[0][0]] + ' known · ' : '') + spellRowTag(s, c !== undefined ? c : s.cost);
         var li = spellItem(s.name, tag, null, s.id === spellPicked, s.plugin);
         var known = knowsSpell(row, s.id), box = document.createElement('input');
         // 0.7.90 (user 2026-11-25): a known spell's row is greyed but still clickable, to read its description.
         if (known) { li.className = (li.className ? li.className + ' ' : '') + 'known'; setTip(li, 'Already known'); }
         box.type = 'checkbox'; box.className = 'spell-tick'; box.checked = !known && !!spellTicks[s.id];
         box.disabled = known || pending || !!runner || !row.canSpells;
-        setTip(box, known ? 'Already known' : 'Tick to teach several spells at once. Shift+click ticks (or unticks) every spell between this one and the last one clicked.');
+        setTip(box, known ? 'Already known' : 'Tick to teach several ' + word + 's at once. Shift+click ticks (or unticks) every ' + word + ' between this one and the last one clicked.');
         box.setAttribute('aria-label', 'Tick ' + s.name);
         // 0.7.129 (item 83, user 0826 Spells 3): Shift+click sets every spell from the last clicked one to this one to the
         // last one's state, as Group edit's rows do; known spells in between are skipped.
@@ -3261,8 +3460,8 @@
         setTip(li.querySelector('button.pick'), known ? 'Already known: click to read what it does.' : 'Click to see what it does and get a Teach button at the mouse; double-click to teach it.');
         return li;
       });
-      if (!matches.length) { var empty = document.createElement('li'); empty.className = 'hint'; empty.textContent = spellCatalog.length ? 'No spell matches (check the search, filters and Hide plugins…).' : 'No spell tomes found in this load order.'; ul.appendChild(empty); }
-      if (byId('spell-count')) byId('spell-count').textContent = countText(result, matches.length);
+      if (!matches.length) { var empty = document.createElement('li'); empty.className = 'hint'; empty.textContent = noMatchText(spellList); ul.appendChild(empty); }
+      if (byId('spell-count')) byId('spell-count').textContent = countText(result, matches.length, spellList);
       ul.scrollTop = scroll;
     }
     renderSpellPreview(row);
@@ -3270,10 +3469,10 @@
     var tickedNow = spellsToHide().length, untickBtn = spellUntick(); // 0.7.131 (item 89): greyed, never hidden
     untickBtn.hidden = false;
     untickBtn.disabled = !tickedNow || !!runner;
-    setTip(untickBtn, runner ? 'Wait until the spells being taught are done.' : tickedNow ? 'Untick every ticked spell (' + tickedNow + ').' : 'No spell is ticked.');
+    setTip(untickBtn, runner ? 'Wait until the spells being taught are done.' : tickedNow ? 'Untick every ticked ' + word + ' (' + tickedNow + ').' : 'No ' + word + ' is ticked.');
     var pickedEntry = spellEntry(spellPicked), toHide = spellsToHide();
     byId('spell-hide-one').disabled = toHide.length ? false : !pickedEntry || !spellKey(pickedEntry);
-    byId('spell-hide-one').textContent = toHide.length ? 'Hide ' + toHide.length + ' spell' + (toHide.length === 1 ? '' : 's') : pickedEntry ? 'Hide ' + pickedEntry.name : 'Hide spell';
+    byId('spell-hide-one').textContent = toHide.length ? 'Hide ' + toHide.length + ' ' + word + (toHide.length === 1 ? '' : 's') : pickedEntry ? 'Hide ' + pickedEntry.name : 'Hide ' + word;
     byId('spell-hidden-list').textContent = 'Hidden spells\u2026' + (hiddenSpellCount() ? ' (' + hiddenSpellCount() + ')' : '');
   }
   function showTab(tab) {
@@ -3445,7 +3644,7 @@
   };
   function openSpells(slot) {
     if (!snapshot) return;
-    spellSlot = slot; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellTicks = {};
+    spellSlot = slot; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; effectPicked = ''; spellListKey = ''; spellTicks = {};
     byId('spells-feedback').textContent = '';
     showTab('spells');
   }
@@ -3480,7 +3679,7 @@
   }
   function openNpc(index) {
     if (pending) return;
-    selected = index; spellSlot = index; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; spellListKey = ''; spellCosts = null; spellTicks = {};
+    selected = index; spellSlot = index; spellView = 'known'; spellPicked = ''; spellKnownPicked = ''; effectPicked = ''; spellListKey = ''; spellCosts = null; spellTicks = {};
     byId('spells-feedback').textContent = '';
     if (PAGE_TAB[screen] && embedded(screen)) leavePage(screen);
     if (!perksData || perksData.slot !== index) { perksData = null; perksPicked = ''; }
@@ -3891,7 +4090,7 @@
     if (!picked || slot < 0) return;
     var row = snapshot.slots[slot], who = row.name || 'this NPC';
     groupConfirm('Load "' + picked.name + '" onto ' + who + '?',
-      who + ' gets the preset’s name (' + picked.npcName + '), race, voice, class, combat style, taught spells, behaviour and follower & relationship settings. The spells it was taught before are removed. It keeps its face if the race already matches, otherwise it gets that race’s plain starter face. Its inventory is not touched. It must be alive and nearby, out of combat and dialogue.',
+      who + ' gets the preset’s name (' + picked.npcName + '), race, voice, class, combat style, taught spells and powers, behaviour and follower & relationship settings. The spells it was taught before are removed. It keeps its face if the race already matches, otherwise it gets that race’s plain starter face. Its inventory is not touched. It must be alive and nearby, out of combat and dialogue.',
       'This replaces ' + who + '’s current setup and cannot be undone (except with Reset, which goes back to Actor Builder’s defaults). Save first; save this NPC as a preset first if you want to keep it.',
       function () {
         groupConfirm('ARE YOU SURE?', 'Last check: load "' + picked.name + '" onto ' + who + '.',
@@ -4431,7 +4630,17 @@
     try { next = JSON.parse(data); } catch (_) { return; }
     if (!Array.isArray(next)) return;
     spellCatalog = next.filter(function (s) { return s && typeof s.id === 'string' && /^[0-9A-F]{8}$/.test(s.id) && typeof s.name === 'string'; });
-    spellListKey = ''; renderSpells();
+    indexSpells(); spellListKey = ''; renderSpells();
+  };
+  // 1.1.0-test27: {spells: [...], powers: [...]}, once per opening (DLL Spells::NpcCatalogJson).
+  window.npcbNpcCatalog = function (data) {
+    var next, hex = /^[0-9A-F]{8}$/;
+    try { next = JSON.parse(data); } catch (_) { return; }
+    if (!next || !Array.isArray(next.spells) || !Array.isArray(next.powers)) return;
+    var valid = function (s) { return s && typeof s.id === 'string' && hex.test(s.id) && typeof s.name === 'string' && Array.isArray(s.all) && (!s.left || (hex.test(s.left) && hex.test(s.right || ''))); };
+    npcCatalog = {npc: next.spells.filter(valid), power: next.powers.filter(valid)};
+    indexSpells(); spellListKey = ''; renderSpells();
+    if (groupMode && groupTab === 'spells') renderGroupEdit();
   };
   // 0.7.82 (user 2026-11-23): every window keeps its scroll position when it is redrawn (picking a row, a tick box,
   // an answer from the game). Only lists and tables that had scrolled are touched; opening a window still starts it at the top.
@@ -4471,13 +4680,19 @@
   renderStylePage = keepList(renderStylePage); renderFollowerPage = keepList(renderFollowerPage); renderGroup = keepScroll(renderGroup); renderGroupEdit = keepList(renderGroupEdit);
   renderHiddenSpells = keepScroll(renderHiddenSpells); renderPerks = keepScroll(renderPerks); renderPresetPage = keepList(renderPresetPage);
   renderCopyPage = keepScroll(renderCopyPage); renderSpells = keepList(renderSpells); renderDetails = withPopCheck(keepScroll(renderDetails));
-  byId('spells-teach').onclick = function () { spellView = 'teach'; buildNpcSpellFilters(); spellListKey = ''; renderSpells(); paintNpcTabs(); byId('spell-search').focus(); };
+  function openSpellList(kind) {
+    if (spellList !== kind) { spellList = kind; spellPicked = ''; spellTickAnchor = ''; byId('spell-catalog').scrollTop = 0; }
+    spellView = 'teach'; buildNpcSpellFilters(); spellListKey = ''; renderSpells(); paintNpcTabs(); byId('spell-search').focus();
+  }
+  SPELL_LISTS.forEach(function (x) { byId(x.id).onclick = function () { openSpellList(x.key); }; });
   byId('spells-back').onclick = function () { spellView = 'known'; renderSpells(); paintNpcTabs(); };
   byId('spells-unlearn').onclick = askUnlearnAll;
+  byId('spells-effects').onclick = function () { spellView = 'effects'; renderSpells(); paintNpcTabs(); };
+  byId('effects-clear').onclick = function () { clearEffect('all'); };
   byId('spell-hide-one').onclick = function () { hideTicked(); };
   // 0.7.131 (item 88, user 0827): the right button never opens a context menu (it steps cycle buttons back).
   document.addEventListener('contextmenu', function (event) { if (event && event.preventDefault) event.preventDefault(); });
-  spellUntick().onclick = function () { spellTicks = {}; spellListKey = ''; renderSpells(); };
+  spellUntick().onclick = function () { spellsToHide().concat(tickedSpells(snapshot.slots[spellSlot])).forEach(function (id) { delete spellTicks[id]; }); spellListKey = ''; renderSpells(); };
   // Enter on Teach spells, not on a row or button: see teachKey (not while typing in a box or a window is open).
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || mousePop || byId('spells').hidden || spellView !== 'teach' || screen !== 'npc' || !snapshot || spellSlot < 0 || anyDialogOpen() || proposal || behaviourEdit) return;
@@ -4513,8 +4728,9 @@
   // other pickers' info panes), with Hide spell and Hidden spells... along its bottom edge; the list below gets the width.
   (function () {
     var pane = document.createElement('div'); pane.id = 'spell-pane'; pane.className = 'class-detail spell-pane'; pane.hidden = true;
-    var tools = document.querySelector('.spell-side-tools');
+    var tools = document.querySelector('.spell-side-tools:not(#effects-tools)');
     pane.appendChild(byId('spell-preview')); pane.appendChild(tools); byId('npc-info').appendChild(pane);
+    pane.appendChild(byId('effects-tools')); // 1.1.0-test30 (item 152): Clear all sits under the effect's info
     tools.parentNode === pane && document.querySelector('#spells-teach-view .spell-side') && (document.querySelector('#spells-teach-view .spell-side').hidden = true);
   })();
   byId('perks-refresh').onclick = function () { send('perksinfo', selected); };
@@ -4712,7 +4928,7 @@
     // Teach spells goes back to Known spells; the actor page and the other top tabs go to the Roster; the Roster closes.
     if (behaviourEdit) closeBehaviourEdit(); else if (!byId('hidden-spells-dialog').hidden) { if (hiddenConfirmAll) { hiddenConfirmAll = false; renderHiddenSpells(); } else closeHiddenSpells(); } else if (!byId('perks-hide-dialog').hidden) closeHideDialog(); else if (!byId('preset-dialog').hidden) closeSaveDialog(true); else if (!byId('rename-preset-dialog').hidden) closeRenameDialog(true); else if (proposal) cancel();
     else if (groupMode) leaveGroupEdit(); // 0.7.131: Group edit (a tab or one of its pickers) goes back to the selection
-    else if (screen === 'npc' && spellView === 'teach' && !byId('spells').hidden) byId('spells-back').onclick();
+    else if (screen === 'npc' && spellView !== 'known' && !byId('spells').hidden) byId('spells-back').onclick();
     else if (screen === 'presets') byId('preset-back').onclick(); else if (screen === 'class') byId('class-back').onclick(); else if (screen === 'race') byId('race-back').onclick(); else if (screen === 'style') byId('style-back').onclick(); else if (screen === 'voice') byId('voice-back').onclick(); else if (screen === 'follower') { if (embedded('follower')) byId('npc-back').onclick(); else byId('follower-back').onclick(); } else if (screen === 'npc') byId('npc-back').onclick();
     else if (screen !== 'roster') { if (!runner) showScreen('roster'); }
     else send('close', -1);
@@ -4798,7 +5014,7 @@
   // and goes away the moment the menu takes input again. Esc and the menu key still close the menu while it shows. ----
   var workingSince = 0, workingForced = false, workingText = '';
   var WORKING_TEXT = {'class': 'Changing the class', combatstyle: 'Changing the combat style', voice: 'Changing the voice', teachspell: 'Teaching spells',
-    removespell: 'Removing spells', personality: 'Changing the personality', survival: 'Saving survival', social: 'Saving follower settings',
+    removespell: 'Removing spells', cleareffect: 'Ending active effects', personality: 'Changing the personality', survival: 'Saving survival', social: 'Saving follower settings',
     follower: 'Passing the order on', childfight: 'Saving Child can fight', rename: 'Saving the new name', vampireface: 'Saving the vampire face', savepreset: 'Saving the preset',
     deletepreset: 'Deleting the preset', renamepreset: 'Renaming the preset', capturenpc: 'Capturing the NPC'};
   function workingBusy() { return !!snapshot && (pending || !!runner); }

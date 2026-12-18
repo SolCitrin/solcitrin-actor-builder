@@ -27,6 +27,7 @@ namespace NPCB::Behaviour
     std::string ChoiceText(int slot, const std::string& rosterChoice); // NPCB's choice incl. unsaved edits
     int PendingSurvival(int slot);                                     // 0 none, else 1-3 waiting for close
     void Flush(int skipSlot, const std::array<std::string, 20>& rosterChoices); // skipSlot: a queued Reset's slot, or -1
+    void Forget(int slot); // 1.1.0-test35 (item 164): Reset or Load NPC runs on this NPC; the roster's value counts again
     void Discard();
     // "A2" -> field 'A', value 2 (A aggression 0-3, C confidence 0-4, M morality 0-3, S assistance 0-2).
     inline bool ParsePersonality(const std::string& text, char& field, int& value)

@@ -107,7 +107,7 @@ namespace NPCB::Presets
                     if (it->is_directory(entryError) && SameId(PathText(it->path().filename()), id)) { exists = true; return it->path(); }
                 }
             }
-            return Root() / id;
+            return Root() / PathFrom(id);
         }
 
         std::string NewSnapshotKey()
@@ -321,7 +321,8 @@ namespace NPCB::Presets
     // preset already has that id.
     std::string Rename(const std::string& id, const std::string& name)
     {
-        if (!ValidId(id) || !ValidName(name)) { return "Preset name must contain 1–64 UTF-8 bytes, with no control characters or blank-only text. Nothing renamed."; }
+        if (!ValidId(id)) { return "Preset request was malformed. Nothing renamed."; }
+        if (!ValidName(name)) { return "Preset name must contain 1–64 UTF-8 bytes, with no control characters or blank-only text. Nothing renamed."; }
         std::scoped_lock lock(fileMutex);
         bool exists = false;
         const auto folder = FolderFor(id, exists);

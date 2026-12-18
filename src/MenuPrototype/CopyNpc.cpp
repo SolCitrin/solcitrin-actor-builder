@@ -340,7 +340,8 @@ namespace NPCB::CopyNpc
             r.rows.push_back({"Can be recruited", p.follower ? "Yes" : "No", 1, "", 0});
             r.rows.push_back({"Can be married", p.marriage ? "Yes" : "No", 1, childVoice ? "Not available with a child voice." : "", 0});
 
-            // Spells: base list + added in game. Spells matching a tome spell (same spell or same name) are copied.
+            // Spells: base list + added in game. 1.1.0-test27: an NPC spell or a power is copied as it is (both hands stay
+            // both hands); any other spell becomes the tome spell of that name.
             std::vector<RE::SpellItem*> all;
             int levelled = 0;
             if (base->actorEffects) {
@@ -352,25 +353,25 @@ namespace NPCB::CopyNpc
             for (auto* s : all) {
                 const char* sn = s->GetName();
                 const std::string name = Clean(sn && *sn ? sn : FormText(s));
-                if (s->GetSpellType() != RE::MagicSystem::SpellType::kSpell) { abilities.push_back(name); continue; }
                 auto* match = Spells::CatalogMatch(s);
-                if (!match) { notCopied.push_back(name); continue; }
+                if (!match) { (s->GetSpellType() == RE::MagicSystem::SpellType::kSpell ? notCopied : abilities).push_back(name); continue; }
                 const bool seen = std::any_of(p.spells.begin(), p.spells.end(), [&](const Presets::SpellRef& x) {
                     return x.local == match->GetLocalFormID() && x.plugin == PluginOf(match);
                 });
                 if (seen || PluginOf(match).empty()) { continue; }
                 const char* mn = match->GetName();
                 p.spells.push_back({PluginOf(match), match->GetLocalFormID(), Clean(mn && *mn ? mn : name)});
-                copied.push_back(p.spells.back().name + (p.spells.back().name == name ? std::string{} : " (from " + name + ")"));
+                const auto line = p.spells.back().name + (p.spells.back().name == name ? std::string{} : " (from " + name + ")");
+                if (std::ranges::find(copied, line) == copied.end()) { copied.push_back(line); } // left and right hand: named once
             }
             const auto join = [](const std::vector<std::string>& v) {
                 std::string text;
                 for (const auto& s : v) { text += (text.empty() ? "" : ", ") + s; }
                 return text;
             };
-            r.rows.push_back({"Spells (tome spells)", copied.empty() ? "none" : join(copied), 1, "", 0});
-            if (!notCopied.empty()) { r.rows.push_back({"Other spells", join(notCopied), 0, "No matching spell tome: not copied.", 2}); }
-            if (!abilities.empty()) { r.rows.push_back({"Abilities and powers", join(abilities), 0, "", 0}); }
+            r.rows.push_back({"Spells and powers", copied.empty() ? "none" : join(copied), 1, "", 0});
+            if (!notCopied.empty()) { r.rows.push_back({"Other spells", join(notCopied), 0, "In none of Actor Builder's spell lists: not copied.", 2}); }
+            if (!abilities.empty()) { r.rows.push_back({"Abilities and other powers", join(abilities), 0, "", 0}); }
             if (levelled) { r.rows.push_back({"Levelled spell lists", std::to_string(levelled), 0, "", 0}); }
 
             // Shown only.

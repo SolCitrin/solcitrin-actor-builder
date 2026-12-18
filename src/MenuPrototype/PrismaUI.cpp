@@ -52,6 +52,7 @@ namespace NPCB::Prisma
         std::atomic<bool> handedOff{false};
         std::atomic<bool> ownsMenu{false};
         std::atomic<bool> inspecting{false};
+        std::atomic<const char*> problem{nullptr}; // 1.1.0-test33: see Problem()
         std::uint64_t inspectionGeneration = 0;
         // The following fields are accessed only on SKSE's game-task thread.
         bool visible = false;
@@ -232,7 +233,7 @@ namespace NPCB::Prisma
         {
             // Only copy/validate bounded text in a Prisma callback. All game/API
             // work runs through the already established SKSE task mechanism.
-            if (!value || strnlen_s(value, 257) > 256) { return; }
+            if (!value || strnlen_s(value, 513) > 512) { return; }
             const auto command = Protocol::Parse(value);
             if (!command) { return; }
             Task([command = *command] {
@@ -472,6 +473,14 @@ namespace NPCB::Prisma
                     Publish();
                     return;
                 }
+                // 1.1.0-test29 (roadmap 143): Active effects, one spell's or all that run out by themselves.
+                if (command.verb == "cleareffect") {
+                    std::uint32_t formID = 0;
+                    Say(command.text != "all" && !SpellCatalog::ParseFormID(command.text, formID) ? "Effect request was malformed. Nothing removed." :
+                        Spells::ClearEffects(command.slot, formID));
+                    Publish();
+                    return;
+                }
                 // 0.7.28 (user 2026-11-08): the menu stays open. Voice, combat style and class change at once (the DLL
                 // sets them like the controller does); the controller records them when the menu closes.
                 if (command.verb == "voice" || command.verb == "combatstyle" || command.verb == "class") {
@@ -614,6 +623,11 @@ namespace NPCB::Prisma
             const auto catalog = Spells::CatalogJson();
             api->InteropCall(view, "npcbSpellCatalog", catalog.c_str());
             OpenTiming::Mark(std::format("spell catalog sent ({} bytes, {} ms)", catalog.size(), OpenTiming::ElapsedMs(catalogStart)));
+            // 1.1.0-test27: the NPC spells and Powers lists, the same way.
+            const auto npcStart = OpenTiming::Clock::now();
+            const auto& npcCatalog = Spells::NpcCatalogJson();
+            api->InteropCall(view, "npcbNpcCatalog", npcCatalog.c_str());
+            OpenTiming::Mark(std::format("NPC spells and powers sent ({} bytes, {} ms)", npcCatalog.size(), OpenTiming::ElapsedMs(npcStart)));
             // 0.7.68: labels of the load order's other classes / combat styles / voices (Options -> Show all ...).
             const auto extras = Extras::MenuJson();
             api->InteropCall(view, "npcbExtras", extras.c_str());
@@ -851,6 +865,7 @@ namespace NPCB::Prisma
 
     bool Available() noexcept { return ready.load(); }
     bool Active() noexcept { return ownsMenu.load(); }
+    const char* Problem() noexcept { return problem.load(); }
 
     void InspectionComplete(unsigned long long token)
     {
@@ -885,9 +900,19 @@ namespace NPCB::Prisma
         Task([] {
             if (api) { return; }
             api = PRISMA_UI_API::RequestPluginAPI<PRISMA_UI_API::IVPrismaUI1>();
-            if (!api) { Startup::LogBridge("PrismaUI unavailable; existing framework menu remains usable."); return; }
-            view = api->CreateView("NPCBuilder/index.html", DomReady);
-            if (!view) { api = nullptr; return; }
+            if (api) { view = api->CreateView("NPCBuilder/index.html", DomReady); }
+            if (!api || !view) {
+                // 1.1.0-test33: the hotkey used to do nothing at all here (its listener was only added below). It is added
+                // now, so the key can say what is missing; HotkeyOpen stops at Problem() and never touches api or view.
+                api = nullptr;
+                view = 0;
+                problem.store(GetModuleHandleW(L"PrismaUI.dll") ?
+                    "Actor Builder's menu can't open: Prisma UI did not answer. Update or reinstall Prisma UI, then restart the game." :
+                    "Actor Builder's menu needs Prisma UI, which is missing. Install Prisma UI, then restart the game.");
+                Startup::LogBridge(problem.load());
+                if (auto* input = RE::BSInputDeviceManager::GetSingleton()) { input->AddEventSink(&escapeInput); }
+                return;
+            }
             api->Hide(view);
             api->RegisterJSListener(view, "npcbCommand", Receive);
             if (auto* input = RE::BSInputDeviceManager::GetSingleton()) { input->AddEventSink(&escapeInput); }
@@ -926,6 +951,12 @@ namespace NPCB::Prisma
             // 0.7.67: textEntryCount is only at the right offset with the AE layout (SKYRIM_SUPPORT_AE, CMakeLists).
             static_assert(sizeof(RE::ControlMap) == 0x130, "build must define SKYRIM_SUPPORT_AE (AE ControlMap layout)");
             static_assert(offsetof(RE::ControlMap, textEntryCount) == 0x128, "AE textEntryCount offset");
+            if (const char* missing = Problem()) { // 1.1.0-test33
+                const bool say = GameAvailable() && ui && !ui->GameIsPaused() && !(controls && controls->textEntryCount > 0);
+                Startup::LogBridge((std::string("Hotkey pressed, no menu: ") + missing + (say ? "" : " (not shown: no game loaded, paused or typing)")).c_str());
+                if (say) { RE::SendHUDMessage::ShowHUDMessage(missing); }
+                return;
+            }
             if (!api || !view || !Available()) { why = "the menu page is not ready yet"; tell = true; }
             else if (!GameAvailable()) { why = "no game loaded"; }
             else if (!ui || ui->GameIsPaused()) { why = "the game is paused or a menu is open"; }

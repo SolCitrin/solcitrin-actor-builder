@@ -85,7 +85,7 @@ int main()
         check(!Parse("0|0|poll|0|"));
         check(Parse("0|0|uninstall|-1|") && !Parse("0|0|uninstall|0|") && !Parse("0|0|uninstall|-1|x")); // 0.7.120
         check(!Parse("0|0|close|-1|injected"));
-        check(!Parse(std::string(257, 'x')));
+        check(!Parse(std::string(513, 'x')));
         const auto rename = Parse("3|7|rename|19|Aria | 'Vale' \\");
         check(rename.has_value());
         check(rename->text == "Aria | 'Vale' \\");
@@ -480,6 +480,73 @@ int main()
                 check(types({facts(40, -1, 41, false, false, false, 0)}) == C::kFire);
                 check(C::KeywordElements(C::kKwDamageFire | C::kKwDamageShock | C::kKwInfluence) == (C::kFire | C::kShock));
             }
+            {
+                // 1.1.0-test27 NPC spells and powers: hands, which record a row offers, who has a power.
+                namespace C = SpellCatalog;
+                check(C::HandOf(0x13F42) == C::Hand::kRight && C::HandOf(0x13F43) == C::Hand::kLeft && C::HandOf(0x13F44) == C::Hand::kEither &&
+                    C::HandOf(0x13F45) == C::Hand::kBoth && C::HandOf(0x25BEE) == C::Hand::kNone && C::HandOf(0) == C::Hand::kNone);
+                check(C::HandCode(C::Hand::kLeft) == "L" && C::HandCode(C::Hand::kRight) == "R" && C::HandCode(C::Hand::kEither) == "E" &&
+                    C::HandCode(C::Hand::kBoth) == "B" && C::HandCode(C::Hand::kNone).empty() && C::HandLabel(C::Hand::kBoth) == "both hands");
+                using V = C::Version;
+                // A left and a right version: both offered, the one most people have first, then the lowest form ID.
+                auto o = C::ChooseVersions({V{C::Hand::kLeft, 2, 0, 0x30}, V{C::Hand::kLeft, 9, 0, 0x40}, V{C::Hand::kRight, 1, 0, 0x50}, V{C::Hand::kRight, 1, 0, 0x20}});
+                check(o.left == 1 && o.right == 3 && o.single == -1 && o.Main() == 3 && !o.creature);
+                // One hand only.
+                o = C::ChooseVersions({V{C::Hand::kLeft, 1, 0, 1}});
+                check(o.left == -1 && o.right == -1 && o.single == 0 && o.Main() == 0);
+                // Left plus either: the either-hand one covers both.
+                o = C::ChooseVersions({V{C::Hand::kLeft, 5, 0, 1}, V{C::Hand::kEither, 1, 0, 2}});
+                check(o.left == -1 && o.single == 1);
+                // A version only creatures have never stands in for the hand people lack, and does not make the row a creature row.
+                o = C::ChooseVersions({V{C::Hand::kLeft, 1, 0, 1}, V{C::Hand::kRight, 0, 40, 2}});
+                check(o.single == 0 && o.right == -1 && !o.creature);
+                // Only creatures have it: a creature row, the most holders first.
+                o = C::ChooseVersions({V{C::Hand::kRight, 0, 1, 1}, V{C::Hand::kRight, 0, 7, 2}});
+                check(o.creature && o.single == 1);
+                // Two-handed and voice (powers).
+                o = C::ChooseVersions({V{C::Hand::kBoth, 1, 0, 1}});
+                check(o.single == 0);
+                o = C::ChooseVersions({V{C::Hand::kNone, 1, 0, 1}});
+                check(o.single == 0 && o.Main() == 0);
+                check(C::UsedBy({"Khajiit"}, 12, 3) == "used by Khajiit" && C::UsedBy({"Imperial", "Breton"}, 0, 0) == "used by Breton, Imperial");
+                check(C::UsedBy({"A", "B", "C", "D", "E"}, 0, 0) == "used by A, B, C and 2 more");
+                check(C::UsedBy({}, 1, 5) == "used by 1 NPC" && C::UsedBy({}, 4, 0) == "used by 4 NPCs" && C::UsedBy({}, 0, 1) == "used by 1 creature" &&
+                    C::UsedBy({}, 0, 2) == "used by 2 creatures");
+            }
+            {
+                // 1.1.0-test29 (roadmap 143-145): active effects, cloak parts, how long a spell lasts, only in combat.
+                namespace C = SpellCatalog;
+                check(Parse("1|2|cleareffect|3|0001C789").has_value() && Parse("1|2|cleareffect|3|all").has_value() &&
+                    !Parse("1|2|cleareffect|3|") && !Parse("1|2|cleareffect|-1|all") && !Parse("1|2|cleareffect|20|all"));
+                // Clearable: spell, power, lesser power, shout, scroll that runs out.
+                for (const int type : {0, 2, 3, 11, 13}) { check(C::Clearable(type, 1, 0, 60.0f)); }
+                // Never: disease, ability, poison, enchantment, potion, addiction, staff enchantment.
+                for (const int type : {1, 4, 5, 6, 7, 10, 12}) { check(!C::Clearable(type, 1, 0, 60.0f)); }
+                check(!C::Clearable(0, 0, 0, 60.0f) && !C::Clearable(0, 1, 0, 0.0f) && !C::Clearable(0, 1, 0, -1.0f) &&
+                    !C::Clearable(0, 1, 0, std::numeric_limits<float>::infinity()) && !C::Clearable(0, 1, 0, std::numeric_limits<float>::quiet_NaN()));
+                for (const int archetype : {10, 22, 36, 46}) { check(!C::Clearable(0, 1, archetype, 60.0f)); } // keeps someone alive or changed
+                check(C::Clearable(0, 1, 18, 86313600.0f) && C::Clearable(0, 1, 17, 120.0f) && C::Clearable(0, 1, 35, 60.0f)); // summon, bound weapon, cloak
+                check(C::SecondsLeft(60.0f, 18.5f) == 42 && C::SecondsLeft(60.0f, 61.0f) == 0 && C::SecondsLeft(std::numeric_limits<float>::infinity(), 0.0f) == 0 &&
+                    C::SecondsLeft(1.0e20f, 0.0f) == 2000000000);
+                // A cloak's damage part, but not a left-hand spell a cloak borrows (CrVampireDrain01).
+                check(C::CloakPart(true, C::Hand::kEither) && C::CloakPart(true, C::Hand::kNone) && !C::CloakPart(true, C::Hand::kLeft) &&
+                    !C::CloakPart(true, C::Hand::kRight) && !C::CloakPart(true, C::Hand::kBoth) && !C::CloakPart(false, C::Hand::kEither));
+                // How long it lasts. Flame Cloak with Survival's 62-second text line: 60.
+                const auto lasts = [](std::vector<C::DurationFact> v) { return C::LastsFor(v); };
+                check(lasts({{true, 60}, {false, 62}}).seconds == 60 && !lasts({{true, 60}, {false, 62}}).upTo);
+                check(lasts({{true, 0}, {true, 10}}).seconds == 10 && lasts({{true, 0}, {true, 10}}).upTo);
+                check(lasts({{true, 0}}).seconds == 0 && lasts({{true, 1}}).seconds == 0 && !lasts({{true, 1}, {true, 0}}).upTo && lasts({}).seconds == 0);
+                // Comparisons that pass only for "yes": == 1, != 0, > 0, >= 1; not == 0, <= 1, >= 0.
+                check(C::TrueWhenYes(0, 1.0f) && C::TrueWhenYes(1, 0.0f) && C::TrueWhenYes(2, 0.0f) && C::TrueWhenYes(3, 1.0f));
+                check(!C::TrueWhenYes(0, 0.0f) && !C::TrueWhenYes(5, 1.0f) && !C::TrueWhenYes(3, 0.0f) && !C::TrueWhenYes(4, 1.0f) && !C::TrueWhenYes(9, 1.0f));
+                using F = C::ConditionFact;
+                const auto fight = [](std::vector<F> v) { return C::CombatOnly(v); };
+                constexpr auto kCombat = C::Asks::kInCombat, kPlayer = C::Asks::kIsPlayer, kOther = C::Asks::kOther;
+                check(fight({{true, kCombat}, {false, kPlayer}})); // the game's cloaks: in combat OR the player
+                check(fight({{false, kCombat}}) && fight({{false, kOther}, {false, kCombat}}) && fight({{false, kCombat}, {false, kOther}}));
+                check(!fight({}) && !fight({{false, kOther}}) && !fight({{true, kCombat}, {false, kOther}}) && !fight({{false, kPlayer}}));
+                check(!fight({{true, kOther}, {true, kCombat}, {false, kPlayer}}) && fight({{true, kCombat}})); // a trailing OR flag
+            }
             std::string plugin;
             std::uint32_t local = 0;
             check(SpellCatalog::ParseExclusion("Skyrim.esm|0x01C789  # Fireball", plugin, local) && plugin == "Skyrim.esm" && local == 0x1C789);
@@ -632,7 +699,14 @@ int main()
             check(P::ValidName("PennyBrocken Feb26 NoPigtails") && !P::ValidName("") && !P::ValidName("   ") && !P::ValidName("a\nb") && !P::ValidName(std::string(65, 'x')));
             check(P::IdFor("PennyBrocken Feb26 NoPigtails") == "PennyBrocken Feb26 NoPigtails");
             check(P::IdFor("a/b:c?\xC3\xA9") == "a_b_c___" && P::IdFor(" .x. ") == "x" && P::IdFor("CON") == "_CON" && P::IdFor("lpt1.txt") == "_lpt1.txt" && P::IdFor("...") == "preset");
-            check(P::ValidId("Penny Feb26") && !P::ValidId("..\\x") && !P::ValidId("a/b") && !P::ValidId("") && !P::ValidId(" x") && !P::ValidId("x.") && !P::ValidId("a..b"));
+            check(P::ValidId("Penny Feb26") && !P::ValidId("..\\x") && !P::ValidId("a/b") && !P::ValidId("") && !P::ValidId("x.") && !P::ValidId("x "));
+            // 1.1.0-test30 (item 153): any folder the list can show, still never a path
+            for (const char* good : {"M\xC3\xBCller", "\xC3\xBC", "\xE4\xBD\xA9\xE5\xA6\xAE", "\xF0\x9F\x98\x80", "Penny (2)", "a..b", " x"}) { check(P::ValidId(good)); }
+            for (const char* bad : {"..", ".", ".deleted", "a\\b", "a:b", "a|b", "a*", "a?", "a\"", "<a", "a>", "a\nb", "a\x7F", "M\xFCller", "\xC3", "\xE4\xBD", "\xC0\xAF", "\xED\xA0\x80"}) {
+                check(!P::ValidId(bad));
+            }
+            check(P::ValidId(std::string(255, 'a')) && !P::ValidId(std::string(256, 'a')) && !P::ValidId(std::string("a\0b", 3)));
+            check(Parse("3|7|renamepreset|-1|" + std::string(255, 'x') + "|New name").has_value());
             check(P::SameId("Penny", "pENNY") && !P::SameId("Penny", "Penny2"));
             P::Preset p;
             p.name = "Penny | Feb26"; p.npcName = "Penny Brocken"; p.sex = "Female"; p.race = "Breton"; p.voice = "FemaleYoungEager";
@@ -841,6 +915,28 @@ int main()
             check(B::ScrubUser(R"(C:\Users\Sam\Documents\x and c:/users/SAM/y and C:\Users\Samson\z)", "Sam") ==
                 R"(C:\Users\<user>\Documents\x and c:/users/<user>/y and C:\Users\Samson\z)");
             check(B::ScrubUser(R"(C:\Users\Sam)", "Sam") == R"(C:\Users\<user>)" && B::ScrubUser("abc", "") == "abc");
+            { // 1.1.0-test35 (item 162): the lines of a real Crash Logger file, the name replaced
+                const std::string named =
+                    "\tRSP+120: (FormID 0x14 -> PlayerCharacter* 0x1A2B) \"Jo \"Red\" Oak\" [0x00000014] (\"Big Tweaks.esp\")\r\n"
+                    "\t[RSP+7B0 ] 0x14   (FormID 0x14 -> PlayerCharacter* 0x1A2B) See RSP+120\r\n"
+                    "\t[RSP+D48 ] 0x7FF6 (void* -> SkyrimSE.exe+1\tnop |  PlayerCharacter::sub_1)\r\n"
+                    "\t[RSP+D50 ] 0x7FF6 (Character*) \"Joanna\" [0x000FE800] (\"NPCBuilder.esp\")\r\n"
+                    "\t[RSP+D58 ] 0x7FF6 (char*) \"Jo \"Red\" Oak\"\r\n"
+                    "\t[RSP+D60 ] 0x7FF6 (PlayerCharacter*) \"\" [0x00000014] (\"Skyrim.esm\")\r\n";
+                const auto names = B::PlayerNames(named);
+                check(names == std::vector<std::string>{"Jo \"Red\" Oak"});
+                const auto clean = B::ScrubPlayer(named, names);
+                check(clean.find("Oak") == std::string::npos && clean.find("0x1A2B) \"<player>\" [0x00000014] (\"Big Tweaks.esp\")") != std::string::npos);
+                check(clean.find("(char*) \"<player>\"") != std::string::npos && clean.find("\"Joanna\"") != std::string::npos && clean.find("\"Skyrim.esm\"") != std::string::npos);
+                check(B::ScrubPlayer("\"Jo\" and \"Jon\" Jo", {"", "Jo"}) == "\"<player>\" and \"Jon\" Jo" && B::PlayerNames("none").empty());
+                const std::string block =
+                    "\t\tFull Name: \"Bo\"\r\n\t\t\tFile: \"a.esl\"\r\n\t\t\tFlags: 0x9\r\n\t\t\tName: \"Bo\"\r\n\t\t\tFormID: 0x00000007\r\n"
+                    "\t\tFull Name: \"Elk\"\r\n\t\t\tFile: \"b.esm\"\r\n\t\t\tName: \"Elk\"\r\n\t\t\tFormID: 0x0002F44B\r\n\t\tFormID: 0x00000007\r\n";
+                check(B::PlayerNames(block) == std::vector<std::string>{"Bo"});
+                const auto cleanBlock = B::ScrubPlayer(block, B::PlayerNames(block));
+                check(cleanBlock.find("\"Bo\"") == std::string::npos && cleanBlock.find("Full Name: \"<player>\"") != std::string::npos && cleanBlock.find("\"Elk\"") != std::string::npos);
+                check(B::PlayerNames("(TESNPC*) \"Cy \"C\" D\" [0x00000007] (\"Skyrim.esm\")") == std::vector<std::string>{"Cy \"C\" D"});
+            }
             // 0.7.57 name casing: the known spellings go back into Papyrus text.
             namespace N = NPCB::Casing;
             const std::vector<std::string> known{"delphine", "Imperial", "Breton", "Delphine 2026-11-10 19.29", "Delphine"};
@@ -1101,6 +1197,27 @@ int main()
                 check(R::AskControllerInstead(g) && !R::Settles(R::Decide(g)));
                 g.hasAssignment = false; check(!R::AskControllerInstead(g));
                 g.ready = true; g.hasAssignment = true; check(!R::AskControllerInstead(g));
+                // 1.1.0-test36 (item 166): a game in which Actor Builder is set up after the load-time answer said "not set up".
+                {
+                    R::Table fresh = R::Parse(std::vector<std::string>(43));
+                    check(fresh.valid && !fresh.ready);
+                    const auto blackFace = [&fresh] {
+                        R::Inputs in; in.ready = fresh.ready; in.hasAssignment = fresh.Has(0); in.externalHeads = fresh.external;
+                        in.loaded3D = in.raceMatches = in.hasFace = in.presetExists = in.tintMissing = in.ownLook = true;
+                        return in;
+                    };
+                    fresh.Note(0, "", 0, false); check(!fresh.ready && !fresh.Has(0));                 // no look: proves nothing
+                    fresh.Note(0, "NPCB_A0123", 0, false); check(!fresh.ready && !fresh.Has(0));       // a key without a race
+                    fresh.Note(20, "NPCB_A0123", 0x13746, false); fresh.Note(-1, "NPCB_A0123", 0x13746, false); check(!fresh.ready);
+                    fresh.Note(0, "NPCB_A0123", 0x13746, true); check(!fresh.ready && fresh.Has(0));   // still being given
+                    check(R::AskControllerInstead(blackFace()));
+                    fresh.Note(0, "NPCB_A0123", 0x13746, false); check(fresh.ready && fresh.Has(0) && !fresh.Has(1));
+                    check(!R::AskControllerInstead(blackFace()) && R::Decide(blackFace()) == R::Outcome::Apply); // repaired
+                    auto other = blackFace(); other.ownLook = false;
+                    check(R::Decide(other) == R::Outcome::FacePresent);                                // another tool's look stays
+                    fresh.external = true; check(R::Decide(blackFace()) == R::Outcome::SnapshotMissing); // still respected
+                    fresh.Note(0, "", 0, false); check(fresh.ready && !fresh.Has(0) && R::Decide(blackFace()) == R::Outcome::NoAssignment);
+                }
                 // 0.7.92 (S2): the controller's 43rd field (0.3.55); 42 still accepted from older controllers.
                 auto s2 = real; s2.push_back("legacy");
                 check(R::Parse(s2).valid && R::Parse(s2).legacy && !R::Parse(s2).legacyMissing && R::Parse(s2).presets == R::Parse(real).presets);
@@ -1176,7 +1293,14 @@ int main()
                 w.showsPluginFace = false; check(R::Decide(w) == R::Outcome::OtherLook && R::Settles(R::Outcome::OtherLook));
                 // 1.0.1-test10 (item 116): a face without a tint texture (black) is no other tool's look: put back.
                 w.tintMissing = true; check(R::Decide(w) == R::Outcome::Apply);
-                w.force = false; check(R::Decide(w) == R::Outcome::FacePresent); w.force = true; w.tintMissing = false;
+                w.force = false; check(R::Decide(w) == R::Outcome::FacePresent);               // black, but not Actor Builder's look: left alone
+                // 1.1.0-test30 (item 154): a black face after a cell change is repaired while it is Actor Builder's own look.
+                w.ownLook = true; check(R::Decide(w) == R::Outcome::Apply);
+                w.legacyLook = false; check(R::Decide(w) == R::Outcome::Apply); w.legacyLook = true;        // every look, not only a legacy one
+                w.keptByOther = true; check(R::Decide(w) == R::Outcome::KeptByOther); w.keptByOther = false;
+                w.applying = true; check(R::Decide(w) == R::Outcome::Applying); w.applying = false;
+                w.tintMissing = false; check(R::Decide(w) == R::Outcome::FacePresent);                      // healthy: never touched
+                w.ownLook = false; w.force = true;
                 w.hasFace = false; check(R::Decide(w) == R::Outcome::Apply);                   // no face: put back
                 w.hasFace = true; w.force = false; check(R::Decide(w) == R::Outcome::FacePresent); // later cell loads, as before
                 w.force = true; w.keptByOther = true; check(R::Decide(w) == R::Outcome::KeptByOther); // the 0.7.81 mark still first

@@ -443,6 +443,12 @@ namespace NPCB::Behaviour
         }
     }
 
+    void Forget(int slot)
+    {
+        SyncPending();
+        if (slot >= 0 && slot < 20) { submitted[slot].clear(); }
+    }
+
     void Discard()
     {
         pending.fill({});

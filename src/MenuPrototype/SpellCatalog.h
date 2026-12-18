@@ -1,8 +1,12 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 // 0.7.19 spells: game-independent helpers for the tome catalog (unit-tested natively).
 // The catalog itself is built in Spells.cpp from every BOOK with "Teaches Spell".
@@ -195,6 +199,186 @@ namespace NPCB::SpellCatalog
         }
         const int combined = rulesB | keywords;
         return MainStagger(Tidy((combined & ~kUtility) ? combined : rules), stagger);
+    }
+
+    // ---- 1.1.0-test27 NPC spells and powers (DESIGN-NPC-SPELLS, approved 2026-12-13) ----
+    // The hand a spell is made for, from its equip slot (Skyrim.esm EQUP records).
+    enum class Hand : int { kNone = 0, kLeft = 1, kRight = 2, kEither = 3, kBoth = 4 };
+    inline Hand HandOf(std::uint32_t equipSlot)
+    {
+        switch (equipSlot) {
+        case 0x13F42: return Hand::kRight;
+        case 0x13F43: return Hand::kLeft;
+        case 0x13F44: return Hand::kEither;
+        case 0x13F45: return Hand::kBoth;
+        default: return Hand::kNone; // voice, none
+        }
+    }
+    // The short code the menu gets: L, R, E (one version, fits either hand), B (two-handed), "" (no hand).
+    inline std::string_view HandCode(Hand hand)
+    {
+        switch (hand) {
+        case Hand::kLeft: return "L";
+        case Hand::kRight: return "R";
+        case Hand::kEither: return "E";
+        case Hand::kBoth: return "B";
+        default: return "";
+        }
+    }
+    inline std::string_view HandLabel(Hand hand)
+    {
+        switch (hand) {
+        case Hand::kLeft: return "left hand";
+        case Hand::kRight: return "right hand";
+        case Hand::kEither: return "left or right hand";
+        case Hand::kBoth: return "both hands";
+        default: return "";
+        }
+    }
+
+    // One spell record behind a row (same name and main effect): its hand, how many people and creatures hold it.
+    struct Version
+    {
+        Hand hand = Hand::kNone;
+        int people = 0, creatures = 0;
+        std::uint32_t formID = 0;
+    };
+    // Which records a row offers (indices into its versions, -1 = none): a left and a right one together, or one alone.
+    struct Offer
+    {
+        int left = -1, right = -1, single = -1;
+        bool creature = false; // no person holds any version
+        int Main() const { return single >= 0 ? single : right; }
+    };
+    // Records people hold come before records only creatures hold; then the most holders; then the lowest form ID. A left
+    // and a right version together win; else one that fits either hand; else the only hand there is; else two-handed; else
+    // one without a hand.
+    inline Offer ChooseVersions(const std::vector<Version>& versions)
+    {
+        Offer offer;
+        offer.creature = true;
+        for (const auto& v : versions) { offer.creature = offer.creature && v.people <= 0; }
+        const auto best = [&](Hand hand) {
+            int found = -1;
+            const auto key = [&](int i) {
+                const auto& v = versions[static_cast<std::size_t>(i)];
+                return std::make_tuple(offer.creature ? -v.creatures : -v.people, v.formID);
+            };
+            for (int i = 0; i < static_cast<int>(versions.size()); ++i) {
+                const auto& v = versions[static_cast<std::size_t>(i)];
+                if (v.hand != hand || (!offer.creature && v.people <= 0)) { continue; }
+                if (found < 0 || key(i) < key(found)) { found = i; }
+            }
+            return found;
+        };
+        const int left = best(Hand::kLeft), right = best(Hand::kRight);
+        if (left >= 0 && right >= 0) { offer.left = left; offer.right = right; return offer; }
+        for (const int one : {best(Hand::kEither), right, left, best(Hand::kBoth), best(Hand::kNone)}) {
+            if (one >= 0) { offer.single = one; break; }
+        }
+        return offer;
+    }
+
+    // Who has a power: races by name (people only), else how many NPCs, else how many creatures.
+    inline std::string UsedBy(const std::set<std::string>& races, int npcs, int creatures)
+    {
+        if (!races.empty()) {
+            std::string text = "used by ";
+            int n = 0;
+            for (const auto& race : races) {
+                if (n == 3) { return text + " and " + std::to_string(races.size() - 3) + " more"; }
+                text += (n++ ? ", " : "") + race;
+            }
+            return text;
+        }
+        if (npcs > 0) { return "used by " + std::to_string(npcs) + (npcs == 1 ? " NPC" : " NPCs"); }
+        return "used by " + std::to_string(creatures) + (creatures == 1 ? " creature" : " creatures");
+    }
+
+    // ---- 1.1.0-test29 (roadmap 143-145; tools/spell-clarity-survey.py keeps the same rules) ----
+    // The damage part of a cloak ("Frost Cloak Freeze"): the spell a Cloak effect fires, not one to cast. One made for a
+    // certain hand is a spell NPCs cast themselves that a cloak borrows (the vampires' left-hand drain): it stays listed.
+    inline bool CloakPart(bool firedByCloak, Hand hand)
+    {
+        return firedByCloak && hand != Hand::kLeft && hand != Hand::kRight && hand != Hand::kBoth;
+    }
+
+    // How long a spell lasts. counts = the effect is visible and does something (not a line of text with magnitude 0).
+    struct DurationFact
+    {
+        bool counts = false;
+        std::uint32_t seconds = 0;
+    };
+    struct Lasting
+    {
+        std::uint32_t seconds = 0; // the longest; 0 = nothing worth a line (instant, or a single second)
+        bool upTo = false;         // some of its effects end earlier
+    };
+    template <class Range>
+    inline Lasting LastsFor(const Range& effects)
+    {
+        Lasting out;
+        for (const DurationFact& e : effects) { if (e.counts && e.seconds > out.seconds) { out.seconds = e.seconds; } }
+        if (out.seconds < 2) { return {}; }
+        for (const DurationFact& e : effects) { out.upTo = out.upTo || (e.counts && e.seconds != out.seconds); }
+        return out;
+    }
+
+    // Conditions of an effect, reduced to what "only works in combat" needs.
+    enum class Asks : int { kOther = 0, kInCombat = 1, kIsPlayer = 2 };
+    struct ConditionFact
+    {
+        bool orNext = false; // the game's OR flag: joined with the next condition (OR binds before AND)
+        Asks asks = Asks::kOther;
+    };
+    // Does this comparison pass only when the function says yes? op: 0 ==, 1 !=, 2 >, 3 >=, 4 <, 5 <=.
+    inline bool TrueWhenYes(int op, float value)
+    {
+        const auto passes = [&](float x) {
+            switch (op) {
+            case 0: return x == value;
+            case 1: return x != value;
+            case 2: return x > value;
+            case 3: return x >= value;
+            case 4: return x < value;
+            case 5: return x <= value;
+            default: return false;
+            }
+        };
+        return passes(1.0f) && !passes(0.0f);
+    }
+    // True when the conditions hold for an NPC in combat only: one OR group asks nothing but "in combat" (and "is it the
+    // player", which an Actor never is).
+    template <class Range>
+    inline bool CombatOnly(const Range& conditions)
+    {
+        bool combat = false, other = false;
+        for (const ConditionFact& c : conditions) {
+            combat = combat || c.asks == Asks::kInCombat;
+            other = other || c.asks == Asks::kOther;
+            if (c.orNext) { continue; }
+            if (combat && !other) { return true; }
+            combat = other = false;
+        }
+        return combat && !other; // the last condition carried the OR flag
+    }
+
+    // "Active effects": may Actor Builder end this running effect? Only one that came from a spell, a power, a shout or a
+    // scroll and runs out by itself. Never: always-on effects (race, perks, gear, Requiem, the Actor's own abilities),
+    // diseases, potions, poisons and enchantments; nor the effect that keeps a raised or commanded one going (ending it
+    // kills that Actor) or a werewolf / vampire lord form. Numbers: RE::MagicSystem::SpellType and CastingType,
+    // RE::EffectArchetypes::ArchetypeID (asserted in Spells.cpp).
+    inline bool Clearable(int spellType, int castingType, int archetype, float duration)
+    {
+        const bool cast = spellType == 0 || spellType == 2 || spellType == 3 || spellType == 11 || spellType == 13;
+        const bool keeps = archetype == 10 || archetype == 22 || archetype == 36 || archetype == 46;
+        return cast && castingType != 0 && !keeps && std::isfinite(duration) && duration > 0.0f;
+    }
+    // Whole seconds an effect still has; one that is stuck past its end stays listed with 0.
+    inline int SecondsLeft(float duration, float elapsed)
+    {
+        const float left = duration - elapsed;
+        return !std::isfinite(left) || left <= 0.0f ? 0 : static_cast<int>(std::ceil(std::min(left, 2.0e9f)));
     }
 
     // Number as the game prints it in a description: rounded, no decimals.

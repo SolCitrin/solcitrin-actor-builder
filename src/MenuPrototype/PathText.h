@@ -43,4 +43,9 @@ namespace NPCB
         }
         return out;
     }
+    // The other way round (1.1.0-test30): path(std::string) reads the text in the PC's code page. Only for valid UTF-8.
+    inline std::filesystem::path PathFrom(const std::string& text)
+    {
+        return std::filesystem::path(std::u8string(text.begin(), text.end()));
+    }
 }

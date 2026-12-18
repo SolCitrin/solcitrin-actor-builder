@@ -142,8 +142,11 @@ Int Function InitializeFromMenu()
         StartingData = 2
         Bool started = Start()
         ; Start may trigger OnInit; it intentionally has no actor side effects.
+        ; It also resets this script's variables, so all three are set again. 1.1.0-test34 (item 161): StartingData was
+        ; missing here, and a fresh save was taken for one from before S2 at its first load.
         InitializationAttempted = True
         InitializationInProgress = True
+        StartingData = 2
         If !started || !IsRunning()
             InitializationInProgress = False
             Debug.Trace("[NPCBuilder] Menu quest start failed; automatic restart disabled.")

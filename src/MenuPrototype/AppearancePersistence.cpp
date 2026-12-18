@@ -23,7 +23,9 @@
 #include "RaceTable.h"
 #include "NotificationLog.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cmath>
 #include <initializer_list>
 #include <filesystem>
@@ -48,6 +50,8 @@ namespace NPCB::Appearance
         std::array<bool, 20> queued{};
         std::array<bool, 20> restoredOnLoad{};
         std::array<int, 20> settleTries{}; // 1.0.1-test11 (item 117): waits for an Actor to stand before its look
+        std::array<int, 20> tintRepairs{}; // 1.1.0-test30 (item 154, main thread): repairs in a row that left a black face
+        constexpr int kTintRepairs = 3;
         std::mutex queueMutex;
         void Log(const std::string& message) { Startup::LogBridge(("[NPCB APPEARANCE] " + message).c_str()); }
         bool Key(const std::string& key)
@@ -766,8 +770,7 @@ namespace NPCB::Appearance
             {
                 std::scoped_lock lock(queueMutex);
                 had = looks.Has(slot);
-                looks.presets[i] = race ? key : std::string();
-                looks.races[i] = race && !key.empty() ? race->GetFormID() : 0;
+                looks.Note(slot, key, race ? race->GetFormID() : 0, busy); // 1.1.0-test36 (item 166): also "set up" from here on
                 has = looks.Has(slot);
                 applying[i] = busy;
                 // Actor Builder itself just gave this NPC its look (or took its own look away): no load-time re-apply
@@ -1653,6 +1656,16 @@ namespace NPCB::Appearance
                 PapyrusRestore(slot, token, force);
             }
         }
+        // 1.1.0-test32 (item 158 b): is the Actor in the place the player is in? Behind a door the game keeps the Actor's 3D for a
+        // while, but RaceMenu's apply does not reach its face there (AI run 2: three repairs "applied", the face stayed black).
+        bool WithPlayer(RE::Actor* actor)
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* here = player ? player->GetParentCell() : nullptr;
+            auto* cell = actor ? actor->GetParentCell() : nullptr;
+            if (!here || !cell || !cell->IsAttached()) { return false; }
+            return here->IsInteriorCell() ? cell == here : !cell->IsInteriorCell();
+        }
         void Restore(int slot)
         {
             const auto token = Startup::generation.load();
@@ -1725,7 +1738,15 @@ namespace NPCB::Appearance
                 in.legacyLook = LookRestore::LegacySlot(key) >= 0; // 0.7.92 (S2, W1)
                 in.showsPluginFace = in.legacyLook && Looks::ShowsPluginFace(nullptr, actor);
                 in.tintMissing = in.hasFace && Looks::FaceTintMissing(actor); // 1.0.1-test10 (item 116)
-                if (in.tintMissing && force) { Log(std::format("Restore slot={}: the face has no tint texture (renders black).", slot + 1)); }
+                auto& repairs = tintRepairs[static_cast<std::size_t>(slot)];
+                if (in.hasFace && !in.tintMissing) { repairs = 0; }
+                const bool away = in.tintMissing && !force && !WithPlayer(actor); // 1.1.0-test32 (item 158 b): no try is used up
+                in.ownLook = in.tintMissing && !away && repairs < kTintRepairs && Looks::HasOwnLook(actor); // 1.1.0-test30 (item 154)
+                if (in.tintMissing) {
+                    Log(std::format("Restore slot={}: the face has no tint texture (renders black).{}", slot + 1,
+                        force || in.ownLook ? "" : away ? " Not repaired yet: the Actor is not where the player is." : repairs >= kTintRepairs ? " Not repaired: three repairs in a row did not help." :
+                        " Not repaired: not the look Actor Builder gave it."));
+                }
                 const auto outcome = LookRestore::Decide(in);
                 if (outcome != LookRestore::Outcome::Apply) {
                     if (hairSwapped) { RebuildHeadLater(slot, "Child hair"); } // no RaceMenu apply follows that would show it
@@ -1746,6 +1767,7 @@ namespace NPCB::Appearance
                     return;
                 }
                 settleTries[static_cast<std::size_t>(slot)] = 0;
+                if (in.tintMissing && !force) { ++repairs; }
                 auto* race = actor->GetRace();
                 if (!LookRestore::IsBeastRaceID(race->GetLocalFormID()) || race->GetFile(0) == nullptr ||
                     std::string_view(race->GetFile(0)->GetFilename()) != "Skyrim.esm") {
@@ -1753,6 +1775,48 @@ namespace NPCB::Appearance
                 }
                 DispatchLoadCharacter(slot, token, force, 1);
             });
+        }
+        // 1.1.0-test30 (item 154): the checks at the cell and object events can come before the game has built the head (the
+        // test29 log has no line at all for M1, which was black). So 2.5 s after the last of these events every Actor is
+        // looked at once more, and only one with a black face is restored. One waiting thread at a time.
+        std::atomic<std::int64_t> blackFaceDue{0};
+        std::atomic<bool> blackFaceWaiting{false};
+        std::int64_t Ticks() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+        // 1.1.0-test32: "did it work?" looks end after four in a row. A black face Actor Builder may not repair (another tool's
+        // look) never uses up its tries, so without this end it would be looked at every 6 s for ever.
+        std::atomic<int> blackFaceRounds{0};
+        void CheckBlackFacesLater(int wait = 2500, bool again = false)
+        {
+            if (!again) { blackFaceRounds = 0; }
+            else if (++blackFaceRounds > kTintRepairs + 1) { return; }
+            blackFaceDue = Ticks() + wait;
+            if (blackFaceWaiting.exchange(true)) { return; }
+            std::thread([] {
+                for (auto left = blackFaceDue.load() - Ticks(); left > 0; left = blackFaceDue.load() - Ticks()) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(left));
+                }
+                blackFaceWaiting = false;
+                const auto token = Startup::generation.load();
+                auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks) { return; }
+                tasks->AddTask([token] {
+                    if (!loaded.load() || token != Startup::generation.load()) { return; }
+                    auto* data = RE::TESDataHandler::GetSingleton();
+                    bool repairing = false;
+                    for (int slot = 0; data && slot < 20; ++slot) {
+                        auto* actor = data->LookupForm<RE::Actor>(0x900 + slot, "NPCBuilder.esp");
+                        if (Slot(actor) != slot || !actor->Is3DLoaded() || actor->IsDead() || actor->IsDisabled()) { continue; }
+                        if (!HasFace(nullptr, actor)) { continue; }
+                        auto& repairs = tintRepairs[static_cast<std::size_t>(slot)];
+                        if (!Looks::FaceTintMissing(actor)) { repairs = 0; } // the limit counts failures in a row, not cell changes
+                        else if (!WithPlayer(actor)) { // 1.1.0-test32 (item 158 b): looked at again when the player is back there
+                            Log(std::format("Late check slot={}: black face, but the Actor is not where the player is; left for later (tries used: {}).", slot + 1, repairs));
+                        }
+                        else if (repairs < kTintRepairs) { Restore(slot); repairing = true; }
+                    }
+                    if (repairing) { CheckBlackFacesLater(6000, true); } // did it work? (a restore takes a few seconds)
+                });
+            }).detach();
         }
         class ObjectEvents final : public RE::BSTEventSink<RE::TESObjectLoadedEvent>
         {
@@ -1762,7 +1826,30 @@ namespace NPCB::Appearance
                 if (event && event->loaded && loaded.load()) {
                     auto* actor = RE::TESForm::LookupByID<RE::Actor>(event->formID);
                     const auto slot = Slot(actor);
-                    if (slot >= 0) { Restore(slot); RequiemPerks::QueueSyncAll("NPC loaded"); }
+                    if (slot >= 0) { Restore(slot); CheckBlackFacesLater(); RequiemPerks::QueueSyncAll("NPC loaded"); }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        // 1.1.0-test32 (item 158 a): going back to a place the game still holds in memory sends no cell or object loaded event, so
+        // the late check never ran there. Two signals that do come: the loading screen closes, and the Actor's place becomes
+        // active again (also when the player walks back without a loading screen).
+        class BackEvents final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>, public RE::BSTEventSink<RE::TESCellAttachDetachEvent>
+        {
+            RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+            {
+                if (event && !event->opening && event->menuName == RE::LoadingMenu::MENU_NAME && loaded.load()) {
+                    CheckBlackFacesLater();
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESCellAttachDetachEvent* event, RE::BSTEventSource<RE::TESCellAttachDetachEvent>*) override
+            {
+                if (event && event->attached && event->reference && loaded.load()) {
+                    const int slot = Slot(event->reference->As<RE::Actor>());
+                    if (slot >= 0) {
+                        CheckBlackFacesLater();
+                    }
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -1780,6 +1867,7 @@ namespace NPCB::Appearance
             {
                 if (loaded.load()) {
                     for (int i = 0; i < 20; ++i) { Restore(i); }
+                    CheckBlackFacesLater(); // 1.1.0-test30 (item 154)
                     const auto token = Startup::generation.load();
                     if (auto* tasks = SKSE::GetTaskInterface()) {
                         tasks->AddTask([token] {
@@ -2106,6 +2194,10 @@ namespace NPCB::Appearance
             source->AddEventSink<RE::TESLoadGameEvent>(&loadEvents);
             source->AddEventSink<RE::TESCellFullyLoadedEvent>(&loadEvents);
         }
+        static BackEvents backEvents; // 1.1.0-test32 (item 158 a)
+        if (auto* source = RE::ScriptEventSourceHolder::GetSingleton()) { source->AddEventSink<RE::TESCellAttachDetachEvent>(&backEvents); }
+        if (auto* ui = RE::UI::GetSingleton()) { ui->AddEventSink<RE::MenuOpenCloseEvent>(&backEvents); }
+        else { Log("No menu events: black faces are not checked when a loading screen closes."); }
     }
     namespace
     {
@@ -2195,6 +2287,7 @@ namespace NPCB::Appearance
                     looks = LookRestore::Table{};
                     applying.fill(false);
                     restoredOnLoad.fill(false);
+                    tintRepairs.fill(0);
                     loadedAt = std::chrono::steady_clock::now();
                 }
                 fetchPending = true;
@@ -2286,6 +2379,7 @@ namespace NPCB::Appearance
         fetchPending = false;
         queued.fill(false);
         restoredOnLoad.fill(false);
+        tintRepairs.fill(0);
         std::scoped_lock faceLock(faceMutex);
         facePending.fill(-1); // 0.7.101
     }

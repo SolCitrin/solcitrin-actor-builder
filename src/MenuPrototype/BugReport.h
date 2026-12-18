@@ -10,7 +10,7 @@
 // into Documents/My Games/Skyrim Special Edition/SKSE/NPCB Reports/<date time>/ with a summary.txt. Pure standard
 // C++ (the text rules) so the native tests cover them; the file side is BugReport.cpp.
 // Only what helps find Actor Builder problems: no save files, no other mods' Papyrus lines, and the Windows user name
-// in copied paths is replaced by <user>.
+// in copied paths is replaced by <user>. 1.1.0-test35 (item 162): the character names in crash logs become <player>.
 namespace NPCB::BugReport
 {
     namespace Detail
@@ -152,6 +152,57 @@ namespace NPCB::BugReport
                     (after == text.size() || text[after] == '\\' || text[after] == '/' || text[after] == '"' || text[after] == ' ' || text[after] == '\r' || text[after] == '\n');
                 if (same) { text.replace(name, user.size(), "<user>"); at = name + 6; }
                 else { at = name; }
+            }
+        }
+        return text;
+    }
+
+    // 1.1.0-test35 (item 162): the player character names a crash log gives away. Two forms (the second found by Save Safety
+    // Indicator's hub in real logs, half of them have only that one):
+    // - one line: (FormID 0x14 -> PlayerCharacter* 0x...) "Name" [0x00000014] ("Some.esp"), or any "Name" [0x00000007 / 14];
+    // - an object block: a line 'Name: "..."' and below it 'FormID: 0x00000007' (the player's NPC record) or 0x00000014.
+    inline std::vector<std::string> PlayerNames(std::string_view crash)
+    {
+        std::vector<std::string> names;
+        const auto take = [&](std::string_view name) {
+            if (!name.empty() && name.size() <= 128 && std::find(names.begin(), names.end(), name) == names.end()) { names.emplace_back(name); }
+        };
+        constexpr std::string_view mark = "PlayerCharacter*";
+        std::string_view blockName;
+        for (const auto line : Detail::Lines(crash)) {
+            for (const std::string_view id : {std::string_view("\" [0x00000014]"), std::string_view("\" [0x00000007]")}) {
+                const auto end = line.find(id);
+                const auto open = line.find('"');
+                if (end != std::string_view::npos && open < end) { take(line.substr(open + 1, end - open - 1)); }
+            }
+            if (const auto at = line.find(mark); at != std::string_view::npos) {
+                const auto open = line.find('"', at + mark.size());
+                if (open != std::string_view::npos) {
+                    auto end = line.find("\" [", open + 1); // a name may hold a quote itself
+                    if (end == std::string_view::npos) { end = line.find('"', open + 1); }
+                    if (end != std::string_view::npos) { take(line.substr(open + 1, end - open - 1)); }
+                }
+            }
+            const auto first = line.find_first_not_of(" \t");
+            const auto text = first == std::string_view::npos ? std::string_view{} : line.substr(first);
+            if (text.starts_with("Name: \"") && text.rfind('"') > 6) { blockName = text.substr(7, text.rfind('"') - 7); }
+            else if (text.starts_with("FormID: ")) {
+                if (text.starts_with("FormID: 0x00000007") || text.starts_with("FormID: 0x00000014")) { take(blockName); }
+                blockName = {};
+            } else if (text.starts_with("File: ") || text.starts_with("[")) { blockName = {}; } // another object begins
+        }
+        return names;
+    }
+
+    // Every exact "Name" in quotes -> "<player>". Only whole quoted texts, so a short name never damages another word.
+    inline std::string ScrubPlayer(std::string text, const std::vector<std::string>& names)
+    {
+        for (const auto& name : names) {
+            if (name.empty()) { continue; }
+            const auto quoted = '"' + name + '"';
+            constexpr std::string_view instead = "\"<player>\"";
+            for (auto at = text.find(quoted); at != std::string::npos; at = text.find(quoted, at + instead.size())) {
+                text.replace(at, quoted.size(), instead);
             }
         }
         return text;

@@ -22,6 +22,7 @@
 #include <iterator>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace NPCB::Startup { void LogBridge(const char*) noexcept; }
@@ -182,7 +183,7 @@ namespace NPCB::BugReport
 
         struct GameInfo
         {
-            std::string game, esp, controller, roster, skse;
+            std::string game, esp, controller, roster, skse, player;
             bool detailedLog = false;
         };
     }
@@ -550,16 +551,25 @@ namespace NPCB::BugReport
     void Create(std::function<void(std::string)> done)
     {
         GameInfo info;
+        bool busy = false;
         {
             std::scoped_lock lock(mutex);
-            if (creating) { done("A bug report is already being written."); return; }
-            creating = true;
+            busy = std::exchange(creating, true);
+        }
+        // 1.1.0-test33 (item 155 a): answered with the mutex free. CreateFromPage's answer locks the same mutex, so a second
+        // press on the SKSE Menu Framework page while a report was being written could freeze or crash the game.
+        if (busy) { done("A bug report is already being written."); return; }
+        {
+            std::scoped_lock lock(mutex);
             info.controller = controllerVersion.empty() ? "unknown (open the menu after loading a save)" : controllerVersion;
             info.detailedLog = settings.detailedLog;
             info.skse = SkseVersionText(skseVersion);
         }
         // Game side, main thread.
         info.game = REL::Module::get().version().string(".");
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) { // 1.1.0-test35: only to take the name out of the crash logs
+            if (const char* name = player->GetName()) { info.player = name; }
+        }
         if (auto* data = RE::TESDataHandler::GetSingleton()) {
             if (const auto* file = data->LookupModByName("NPCBuilder.esp")) {
                 info.esp = file->IsLight() ? std::format("loaded as light plugin FE:{:03X}", file->smallFileCompileIndex) :
@@ -591,10 +601,15 @@ namespace NPCB::BugReport
                 const auto user = UserName();
                 std::vector<std::string> written;
                 std::string missing;
-                const auto copy = [&](const fs::path& from, const std::string& to, std::size_t limit) {
+                const auto copy = [&](const fs::path& from, const std::string& to, std::size_t limit, bool crashLog = false) {
                     bool ok = false;
                     auto text = ReadTail(from, limit, ok);
                     if (!ok) { missing += "  " + to + ": not found or not readable\r\n"; return std::string{}; }
+                    if (crashLog) { // 1.1.0-test35 (item 162): this log's own character (it may be an older one) and today's
+                        auto names = PlayerNames(text);
+                        names.push_back(info.player);
+                        text = ScrubPlayer(std::move(text), names);
+                    }
                     if (Write(folder / FromUtf8(to), ScrubUser(text, user))) { written.push_back(to); }
                     return text;
                 };
@@ -620,7 +635,7 @@ namespace NPCB::BugReport
                 }
                 for (const auto& file : CrashFiles(3)) {
                     const auto name = Utf8(file.filename());
-                    const auto text = copy(file, name, 8u << 20);
+                    const auto text = copy(file, name, 8u << 20, true);
                     const auto c = Check(text);
                     crashes += "  " + name + "\r\n";
                     if (!c.hasCallStack) { crashes += "    No call stack in this file (Crash Logger stopped early, or another crash logger wrote it): the yes/no below cannot be trusted.\r\n"; }
@@ -653,6 +668,7 @@ namespace NPCB::BugReport
                 summary += missing + "\r\n";
                 summary += "Privacy\r\n"
                     "  These files hold Windows paths; your Windows user name in them is replaced by <user>.\r\n"
+                    "  Your character's name in the crash logs is replaced by <player>.\r\n"
                     "  Crash logs also list every loaded mod and DLL and your PC's CPU, GPU and memory.\r\n"
                     "  Nothing else is collected: no save files, no other mods' Papyrus lines.\r\n"
                     "  Read the files before you share them if you want to check.\r\n";

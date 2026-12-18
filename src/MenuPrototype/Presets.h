@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 0.7.41 NPC presets (user design 2026-11-09, docs/PLAN-080-NPC-PRESETS.md): a whole NPC setup saved as files under
@@ -79,14 +80,30 @@ namespace NPCB::Presets
         return id;
     }
 
-    // A folder id the menu sent back: exactly what IdFor can produce (never a path).
+    inline bool ValidUtf8(const std::string& text)
+    {
+        for (std::size_t i = 0; i < text.size();) {
+            const auto c = static_cast<unsigned char>(text[i]);
+            const std::size_t more = c < 0x80 ? 0 : c >= 0xC2 && c <= 0xDF ? 1 : c >= 0xE0 && c <= 0xEF ? 2 : c >= 0xF0 && c <= 0xF4 ? 3 : 9;
+            if (more == 9 || text.size() - i <= more) { return false; }
+            for (std::size_t k = 1; k <= more; ++k) {
+                if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) { return false; }
+            }
+            const auto next = more ? static_cast<unsigned char>(text[i + 1]) : 0;
+            if ((c == 0xE0 && next < 0xA0) || (c == 0xED && next > 0x9F) || (c == 0xF0 && next < 0x90) || (c == 0xF4 && next > 0x8F)) { return false; }
+            i += more + 1;
+        }
+        return true;
+    }
+
+    // A folder id the menu sent back: one plain folder name, never a path. 1.1.0-test30 (item 153): not only what IdFor
+    // makes. A player may rename a folder or copy one in ("M\u00FCller", "Penny (2)"): the list shows it, so it must load too.
     inline bool ValidId(const std::string& id)
     {
-        if (id.empty() || id.size() > 65 || id.front() == ' ' || id.front() == '.' || id.back() == ' ' || id.back() == '.') { return false; }
-        for (unsigned char c : id) {
-            if (!((std::isalnum(c) && c < 128) || c == ' ' || c == '-' || c == '_' || c == '.')) { return false; }
-        }
-        return id.find("..") == std::string::npos;
+        if (id.empty() || id.size() > 255 || id.front() == '.' || id.back() == ' ' || id.back() == '.' || !ValidUtf8(id)) { return false; }
+        return std::none_of(id.begin(), id.end(), [](unsigned char c) {
+            return c < 32 || c == 127 || std::string_view("\\/:*?\"<>|").find(static_cast<char>(c)) != std::string_view::npos;
+        });
     }
 
     inline bool SameId(const std::string& a, const std::string& b)

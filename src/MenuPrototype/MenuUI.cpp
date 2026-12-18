@@ -60,7 +60,7 @@ namespace NPCB::Menu
             const auto crash = BugReport::CrashNoticeWaiting();
             if (!crash.empty()) { active.text(crash.c_str(), nullptr); }
             active.text("Something went wrong with Actor Builder, or the game crashed? Create bug report copies Actor Builder's logs, "
-                "its Papyrus lines and the newest crash logs into a new dated folder and one .zip (your Windows user name is replaced by <user>).", nullptr);
+                "its Papyrus lines and the newest crash logs into a new dated folder and one .zip (your Windows user name is replaced by <user>, your character's name in the crash logs by <player>).", nullptr);
             active.text(ReportZip::windowWarning, nullptr); // 0.7.123
             if (active.button("Create bug report##npcbReport", {0.0F, 0.0F})) { BugReport::CreateFromPage(); }
             if (active.button("Report on GitHub##npcbGithub", {0.0F, 0.0F})) { BugReport::SetFrameworkMessage(BugReport::OpenFolder("github")); }
@@ -118,6 +118,8 @@ namespace NPCB::Menu
             if (active.button("Open Actor Builder menu", {0.0F, 0.0F})) {
                 (void)Prisma::RequestOpen();
             }
+        } else if (const char* missing = Prisma::Problem()) { // 1.1.0-test33
+            active.text(missing, nullptr);
         }
         RenderHotkey();
 #endif

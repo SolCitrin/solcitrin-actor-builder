@@ -25,7 +25,7 @@ namespace NPCB::Prisma::Protocol
     // JS and not split again; actor names may contain pipes and quotes.
     inline std::optional<Command> Parse(std::string_view input)
     {
-        if (input.size() > 256) { return {}; }
+        if (input.size() > 512) { return {}; } // 256 until 1.1.0-test30: a preset folder of 60 Chinese characters plus a new name
         std::string_view fields[5];
         for (int i = 0; i < 4; ++i) {
             const auto split = input.find('|');
@@ -49,12 +49,14 @@ namespace NPCB::Prisma::Protocol
             command.verb != "deletepreset" && command.verb != "loadpreset" &&
             command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
             // 0.7.56 Options page: settings, bug report, open a folder (files only, menu stays open).
-            command.verb != "raceinfo" && command.verb != "perksinfo" && command.verb != "voiceinfo" && command.verb != "voiceplay" && command.verb != "voicestop" && command.verb != "voicestate" && command.verb != "hotkeycapture" && command.verb != "hotkeyclear" && command.verb != "options" && command.verb != "setoption" && command.verb != "bugreport" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface" && command.verb != "childfight") { return {}; }
+            command.verb != "raceinfo" && command.verb != "perksinfo" && command.verb != "voiceinfo" && command.verb != "voiceplay" && command.verb != "voicestop" && command.verb != "voicestate" && command.verb != "hotkeycapture" && command.verb != "hotkeyclear" && command.verb != "options" && command.verb != "setoption" && command.verb != "bugreport" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface" && command.verb != "childfight" &&
+            command.verb != "cleareffect") { return {}; } // 1.1.0-test29: a spell's form ID, or "all"
         if (command.verb == "deploy" || command.verb == "recall" || command.verb == "rename" || command.verb == "race" ||
             command.verb == "reset" || command.verb == "voice" || command.verb == "social" || command.verb == "combatstyle" || command.verb == "class" ||
             command.verb == "teachspell" || command.verb == "removespell" || command.verb == "spellcosts" ||
             command.verb == "personality" || command.verb == "survival" || command.verb == "revive" || command.verb == "classinfo" || command.verb == "styleinfo" || command.verb == "raceinfo" || command.verb == "perksinfo" || command.verb == "voiceinfo" || command.verb == "voiceplay" ||
-            command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight") {
+            command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight" ||
+            command.verb == "cleareffect") {
             if (command.slot < 0 || command.slot >= 20) { return {}; }
         } else if (command.slot != -1 || (!command.text.empty() && command.verb != "groupaction" && command.verb != "deletepreset" &&
                        command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
@@ -62,14 +64,15 @@ namespace NPCB::Prisma::Protocol
         if ((command.verb == "groupaction" || command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "deletepreset" ||
                 command.verb == "copyinfo" || command.verb == "capturenpc" || command.verb == "renamepreset" ||
                 command.verb == "setoption" || command.verb == "openfolder") && command.text.empty()) { return {}; }
-        if ((command.verb == "voiceplay" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight") && command.text.empty()) { return {}; }
+        if ((command.verb == "voiceplay" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight" ||
+                command.verb == "cleareffect") && command.text.empty()) { return {}; }
         if (command.verb != "rename" && command.verb != "race" && command.verb != "voice" && command.verb != "voiceplay" && command.verb != "social" &&
             command.verb != "combatstyle" && command.verb != "class" && command.verb != "teachspell" && command.verb != "removespell" &&
             command.verb != "personality" && command.verb != "survival" && command.verb != "groupaction" &&
             command.verb != "savepreset" && command.verb != "loadpreset" && command.verb != "deletepreset" &&
             command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
             command.verb != "setoption" && command.verb != "openfolder" && command.verb != "follower" && command.verb != "vampireface" &&
-            command.verb != "childfight" && !command.text.empty()) { return {}; }
+            command.verb != "childfight" && command.verb != "cleareffect" && !command.text.empty()) { return {}; }
         return command;
     }
 

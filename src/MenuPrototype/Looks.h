@@ -34,6 +34,9 @@ namespace NPCB::Looks
     // 1.0.1-test10 (item 116): True when the built face shows no tint texture (the fingerprint's "tint -"): the face
     // renders black. False when it has one or the face is not built yet (unknown).
     bool FaceTintMissing(RE::Actor* actor);
+    // 1.1.0-test30 (item 154): True when the Actor still has the look Actor Builder gave it in this session (no other tool
+    // changed it since). False when Actor Builder gave it none in this session.
+    bool HasOwnLook(RE::Actor* actor);
     // 1.1.0-test23: True when the picture drawn on the built face is NPCBuilder.esp's own face tint (the Actor's adult
     // starting face), whatever the face's texture paths say. False when it is another one or cannot be read.
     bool ShowsPluginTint(RE::Actor* actor);

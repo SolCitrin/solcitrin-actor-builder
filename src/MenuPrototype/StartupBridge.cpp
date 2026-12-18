@@ -261,14 +261,25 @@ namespace NPCB::Startup
             std::string text_;
         };
 
+        // 1.1.0-test35 (item 163): every way an action can fail to start ends its group action too.
+        void RefuseAction(const Actions::Request& request, const char* message)
+        {
+            LogBridge(std::format("Action not started (slot {}, action {}): {}", request.slot + 1, request.action, message).c_str());
+            if (Actions::Refuse(request, message)) {
+                RE::SendHUDMessage::ShowHUDMessage("Actor Builder: group action stopped. Open the menu to see who was not done.");
+            }
+        }
+
         void DispatchAction(Actions::Request request)
         {
-            if (request.generation != generation.load() || inFlight.exchange(true)) {
+            if (request.generation != generation.load()) { return; }
+            if (inFlight.exchange(true)) {
+                RefuseAction(request, "Action not started: Actor Builder was still busy. Try again.");
                 return;
             }
             auto* task = SKSE::GetTaskInterface();
             if (!task) {
-                Actions::Complete(request.generation, "Action bridge unavailable; no request sent.");
+                RefuseAction(request, "Action bridge unavailable; no request sent.");
                 inFlight.store(false);
                 return;
             }
@@ -278,7 +289,7 @@ namespace NPCB::Startup
                 }
                 auto* ui = RE::UI::GetSingleton();
                 if (!PlayerAvailable() || !ui || ui->GameIsPaused()) {
-                    Actions::Complete(request.generation, "Action blocked: return to normal gameplay and try again.");
+                    RefuseAction(request, "Action blocked: return to normal gameplay and try again.");
                     inFlight.store(false);
                     return;
                 }
@@ -287,6 +298,8 @@ namespace NPCB::Startup
                 auto slot = request.slot;
                 auto action = request.action;
                 bool sent = false;
+                // 1.1.0-test35 (item 164): Reset and Load NPC record their own behaviour; the menu's earlier choice is old now.
+                if (action == 4 || action == 10) { Behaviour::Forget(slot); }
                 if (action == 2) { Casing::Expect(slot, request.newName); } // 0.7.78
                 else if (action == 10) { Casing::Expect(slot, Presets::NpcNameOf(request.newName)); }
                 if (vm && action == 2) {
@@ -350,7 +363,7 @@ namespace NPCB::Startup
                         RE::MakeFunctionArguments(std::move(slot), std::move(action)), callback);
                 }
                 if (!sent) {
-                    Actions::Complete(request.generation, "Action dispatch failed; no success claimed. Check logs.");
+                    RefuseAction(request, "Action dispatch failed; no success claimed. Check logs.");
                     inFlight.store(false);
                     return;
                 }
@@ -436,6 +449,7 @@ namespace NPCB::Startup
             }
             if (inFlight.exchange(true)) {
                 LogBridge("After menu: another request is running; pending menu changes dropped (the NPC keeps what the menu set until the next load).");
+                if (after) { RefuseAction(*after, "Action not started: Actor Builder was still busy. Try again."); } // 1.1.0-test35
                 return;
             }
             auto chain = std::make_shared<Chain>();
@@ -447,6 +461,7 @@ namespace NPCB::Startup
                 task->AddTask([chain] { RunChain(chain); });
             } else {
                 inFlight.store(false);
+                if (chain->after) { RefuseAction(*chain->after, "Action bridge unavailable; no request sent."); } // 1.1.0-test35
             }
         }
 

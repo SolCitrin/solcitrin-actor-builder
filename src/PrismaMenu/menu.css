@@ -141,6 +141,8 @@ footer#key-bar{padding:0.5rem 1.5rem;border-top:1px solid var(--line-faint)}
 #npc .npc-side aside{width:auto;background:none;border:0;padding:0}
 #npc-dock button{display:block;width:100%;margin-top:0.75rem}
 #npc-dock .toolbar{display:block;margin:0}
+/* 1.1.0-test27: four lists and Unlearn all in one frame: flatter buttons, so the list below keeps its height (approved picture npc-spells/npc.png). */
+#dock-spells button{min-height:0;padding:0.4375rem 0.5rem;margin-top:0.3125rem}
 #npc-dock p.hint{font-size:0.8125rem;margin:0.75rem 0 0}
 #npc-dock > div > p.group:first-child{margin-top:0}
 #npc-dock > div:not([hidden]) ~ div:not([hidden]){margin-top:1rem}
@@ -265,11 +267,17 @@ table.spreview td:nth-child(2){width:7rem}
 #npc .npc-grid.fixed-info #npc-info > .class-detail::-webkit-scrollbar-thumb,#spell-pane #spell-preview::-webkit-scrollbar-thumb{background:var(--line-strong);min-height:2rem}
 /* 0.7.131 (items 94, 95): Known spells as a table; the last column holds Remove (or where the spell comes from). */
 .known-wrap{max-height:40vh}
+.known-table tr.known-head td{width:auto;padding-top:0.625rem;text-align:left;font-size:0.75rem;letter-spacing:0.08em;color:var(--gold)}
+.known-table td:first-child .tag{display:inline;margin-left:0.5rem}
 .known-table td:nth-child(4){text-align:right;white-space:nowrap}
 .known-table td:last-child{text-align:right;white-space:nowrap}
 .known-table td:last-child button{display:inline-block;width:auto;margin:0;padding:0.125rem 0.625rem}
 .known-table th:nth-child(4){text-align:right}
 .known-table th:last-child,.known-table td:last-child{width:14rem}
+.effects-table td:nth-child(4),.effects-table th:nth-child(4){white-space:nowrap;text-align:left}
+.effects-table th:last-child,.effects-table td:last-child{width:8rem}
+.effects-table td:nth-child(2){overflow-wrap:anywhere}
+.effects-table tr.asleep td{color:var(--muted)}
 /* 0.7.131 Group edit parity: Group edit uses the Actor page's areas; its spell info pane works like #spell-pane. */
 #group-progress:empty{display:none}
 #group-progress{margin:0 0 0.5rem}

@@ -177,6 +177,10 @@ namespace NPCB::Actions
             if (!CombatStyles::Valid(newName)) { return false; }
             selection->newName = newName;
         }
+        // 1.1.0-test35 (item 163): whatever an earlier group action left behind never runs along with a new action.
+        groupRest.clear();
+        groupSummary.clear();
+        groupActive = false;
         queued = selection;
         selection.reset();
         result = "Action queued - close the menu to execute.";
@@ -226,6 +230,26 @@ namespace NPCB::Actions
         groupRest.clear();
         groupSummary.clear();
         groupActive = false;
+    }
+    // 1.1.0-test35 (item 163): `request` could not be started. A group action ends here: its waiting NPCs are dropped (they
+    // used to stay armed and ran after the next single action) and named in the answer. True when it was a group action.
+    inline bool Refuse(const Request& request, std::string message)
+    {
+        std::scoped_lock lock(mutex);
+        Synchronize();
+        if (request.generation != stateGeneration) { return false; }
+        const bool group = groupActive;
+        if (group) {
+            message += " Group action stopped. Not done: " + request.name;
+            for (const auto& rest : groupRest) { message += ", " + rest.name; }
+            message += ".";
+        }
+        NotificationLog::Add(message);
+        result = group && !groupSummary.empty() ? groupSummary + "\n" + message : message;
+        groupRest.clear();
+        groupSummary.clear();
+        groupActive = false;
+        return group;
     }
     // Parses "<code>:<slot>,<slot>,..." (code 0, 1, 4 or 9; slots 0-19, no repeats).
     // "<code>:<slots>" (0 deploy, 1 recall, 4 reset, 9 revive) or, 0.7.58 group race change, "3:<race key>:<slots>",

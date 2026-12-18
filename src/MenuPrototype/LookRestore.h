@@ -46,6 +46,7 @@ namespace NPCB::LookRestore
         bool legacyLook = false;      // 0.7.92 (S2): the assignment is one of the 20 legacy looks (NPCB_Legacy_NN)
         bool showsPluginFace = false; // 0.7.92 (S2): the NPC shows NPCBuilder.esp's own (new) starting face right now
         bool tintMissing = false;     // 1.0.1-test10 (item 116): the built face has no tint texture (renders black)
+        bool ownLook = false;         // 1.1.0-test30 (item 154): the NPC still has the look Actor Builder gave it this session
     };
 
     inline Outcome Decide(const Inputs& in) noexcept
@@ -65,7 +66,10 @@ namespace NPCB::LookRestore
         // again, but without its tint texture: a black face that W1 took for another tool's look. A face without a tint
         // is never a usable look (every tool's look carries one), so the legacy look is put back.
         if (in.legacyLook && in.force && in.hasFace && !in.showsPluginFace && !in.tintMissing) { return Outcome::OtherLook; }
-        if (in.hasFace && !in.force) { return Outcome::FacePresent; }
+        // 1.1.0-test30 (item 154, user test29: F9 and M1 black after "coc whiterun", fine before): the game builds a head
+        // again when its cell loads, for a changed Actor without the tint texture. The check above (item 116) only covered
+        // the first restore after a load. Actor Builder's own look is put back then too; another tool's look never is.
+        if (in.hasFace && !in.force && !(in.tintMissing && in.ownLook)) { return Outcome::FacePresent; }
         if (!in.presetExists || in.externalHeads) { return Outcome::SnapshotMissing; }
         return Outcome::Apply;
     }
@@ -204,6 +208,18 @@ namespace NPCB::LookRestore
         bool Has(int slot) const noexcept
         {
             return slot >= 0 && slot < 20 && !presets[static_cast<std::size_t>(slot)].empty() && races[static_cast<std::size_t>(slot)] != 0;
+        }
+        // The controller tells the DLL that one NPC's look assignment changed (NoteLookAssignment).
+        // 1.1.0-test36 (item 166, AI test K7 on test35): "ready" is read once per load, so in the session in which Actor
+        // Builder is set up it stayed false and no black face was repaired until the next load. The controller only
+        // finishes giving a look once it is set up, so a finished look proves it.
+        void Note(int slot, const std::string& key, std::uint32_t race, bool busy)
+        {
+            if (slot < 0 || slot >= 20) { return; }
+            const auto i = static_cast<std::size_t>(slot);
+            presets[i] = race ? key : std::string();
+            races[i] = key.empty() ? 0 : race;
+            if (!busy && Has(slot)) { ready = true; }
         }
     };
 

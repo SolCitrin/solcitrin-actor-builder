@@ -302,6 +302,30 @@ int main(int argc, char** argv)
         NPCB::Actions::Select(0, 2, "Original");
         NPCB::Actions::Cancel();
         Check(!NPCB::Actions::TakeOnClose(), "Cancel never sends rename");
+        { // 1.1.0-test35 (item 163): an interrupted group action never runs later
+            using namespace NPCB;
+            const auto reset = [](int slot, const char* name) { return Actions::Request{slot, 4, name, 0, {}}; };
+            const auto now = generation.load();
+            Check(Actions::QueueGroup({reset(0, "Ann"), reset(1, "Bob"), reset(2, "Cid")}), "Group reset queues");
+            auto first = Actions::TakeOnClose();
+            Check(first && first->slot == 0, "Group starts with its first NPC");
+            auto second = Actions::TakeGroupNext(now, "Ann: reset.");
+            Check(second && second->slot == 1, "Group goes on with the second NPC");
+            Check(Actions::Refuse(*second, "Blocked."), "Refusing a group step says it was a group");
+            Check(!Actions::GroupActive() && !Actions::TakeGroupNext(now, "Dan: moved."), "Nothing of the group is left to run");
+            Check(Actions::Result() == "Ann: reset.\nBlocked. Group action stopped. Not done: Bob, Cid.", "The answer names who was not done");
+            Check(Actions::QueueGroup({reset(0, "Ann"), reset(1, "Bob")}), "A new group can start");
+            Check(Actions::TakeOnClose().has_value() && Actions::GroupActive(), "Its first step is out");
+            Actions::Select(5, 1, "Dan");
+            Check(Actions::Confirm() && !Actions::GroupActive(), "A new single action throws a leftover group away");
+            const auto single = Actions::TakeOnClose();
+            Check(single && !Actions::Refuse(*single, "Blocked.") && Actions::Result() == "Blocked.", "A refused single action only gives its own answer");
+            Check(Actions::QueueGroup({reset(0, "Ann"), reset(1, "Bob")}), "Group before a load");
+            const auto old = Actions::TakeOnClose();
+            Reset(true);
+            Check(old && !Actions::Refuse(*old, "Blocked.") && Actions::Result().empty(), "A refusal from before a load is ignored");
+            status.store(Status::Ready);
+        }
         std::cout << "PASS: " << checks << " native checks; no game/actor calls or save writes.\n";
         return 0;
     } catch (const std::exception& error) {

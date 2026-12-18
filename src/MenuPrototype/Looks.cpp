@@ -8,6 +8,7 @@
 #include "LookFingerprint.h"
 #include "NotificationLog.h"
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -196,6 +197,21 @@ namespace NPCB::Looks
         if (!material || !material->textureSet) { return false; }
         const char* tint = material->textureSet->GetTexturePath(RE::BSTextureSet::Texture::kMultilayer);
         return !tint || !*tint;
+    }
+    bool HasOwnLook(RE::Actor* actor)
+    {
+        const int slot = SlotOf(actor);
+        if (slot < 0) { return false; }
+        Fingerprint before;
+        bool wasOriginal = false;
+        {
+            std::scoped_lock lock(mutex);
+            if (otherTool[slot] || !own[slot].valid) { return false; }
+            before = own[slot];
+            wasOriginal = original[slot];
+        }
+        // A child race changes the head parts without a look of its own (as in Save below): not compared.
+        return ChildCombat::IsChildSlot(slot) || !ChangedByOtherTool(before, wasOriginal, Read(actor));
     }
     bool ShowsPluginTint(RE::Actor* actor)
     {

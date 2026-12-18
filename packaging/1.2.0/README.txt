@@ -1,4 +1,4 @@
-SolCitrin Actor Builder 1.1.0
+SolCitrin Actor Builder 1.2.0
 =============================
 
 Description
@@ -15,6 +15,10 @@ Main features
 - Child Actors: turn an Actor into a Nord, Imperial, Redguard or Breton child, with a child's size, face, hair and
   clothes, and back into the adult it was. Children can follow you; "Child can fight" on the Follower page decides
   whether they fight or run away.
+- NPC spells and powers: two lists next to the spell tomes, with the spells and powers that NPCs in your load order
+  use. Teach a spell for the left hand, the right hand or both, and filter the lists by hand.
+- Active effects: see which spells and powers are running on an Actor, which mod each one comes from and how long it
+  still lasts. Remove one, or clear them all. Perks, racial abilities and other always-on effects stay.
 - Child voices: the game's two child voices, for children and adults.
 - Presets: save an Actor as a preset, or capture another NPC you are looking at (Copy NPC), and load it onto an Actor.
   Loading copies the name, race, voice, class, combat style, spells and settings; not the face and not the outfit.
@@ -81,7 +85,8 @@ Settings are kept in SKSE/Plugins/NPCB/ (with Mod Organizer 2 that lands in the 
 save.
 
 Updating: install over the older version; existing saves keep working.
-Going back to an older version? Turn child Actors into adults first, then save.
+Going back to an older version? First turn child Actors into adults and remove the NPC spells and powers you taught
+(each Actor's Spells page), then save. Older versions can't remove them.
 
 Removing Actor Builder from a playthrough
 -----------------------------------------
@@ -106,6 +111,9 @@ they are still there if you install Actor Builder again. Some leftover script da
 
 Changelog
 ---------
+1.2.0: NPC spells and powers, an Active effects page and a filter by hand. Fixes: faces that turned black after a
+change of place, the hotkey when Prisma UI is missing, "Create bug report" pressed twice, your character's name in
+bug reports, interrupted group actions, an old Survival setting in the menu, and preset folders you renamed yourself.
 1.1.0: child Actors (Nord, Imperial, Redguard, Breton), child voices, and a menu that works at the mouse. Deploy
 and Move to player work during combat. Fixes: the SkyrimNet backstage filters load, no more floating Actors after a
 load, deleting a preset right after renaming it, and the first action after closing the menu.
@@ -140,3 +148,4 @@ User appreciation
 -----------------
 Aetheriumdovakiin - suggested child Actors (1.1.0)
 trebot - reported a crash before the main menu (1.0.2)
+tuurnbuckle - confirmed it works with CHIM

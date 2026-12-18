@@ -549,13 +549,13 @@ document.getElementById('menu').onload = function () {
     cycleTo('spell-sort','cost');check(names()==='Flames,Oakflesh,Healing Hands,Fireball,Telekinesis','sort by this NPC\'s cost');
     cycleTo('spell-sort','plugin');check(names()==='Healing Hands,Oakflesh,Fireball,Flames,Telekinesis','sort by mod');
     check(id('spell-panel').hidden && id('spell-more').textContent==='Filters…' && id('spell-clear').disabled,'filters closed, none on');
-    id('spell-more').click();check(!id('spell-panel').hidden && id('spell-panel').querySelectorAll('button.chip').length===24 && id('spell-panel').querySelectorAll('input').length===0,'filter chips (5 levels, 10 types, 4 deliveries, 2 castings, 3 options; 0.7.125: chips, no tick boxes)');
-    check(id('spell-panel').querySelectorAll('button.chip.on').length===21,'all chips start lit, the three options off');
+    id('spell-more').click();check(!id('spell-panel').hidden && id('spell-panel').querySelectorAll('button.chip').length===28 && id('spell-panel').querySelectorAll('input').length===0,'filter chips (5 levels, 10 types, 4 deliveries, 2 castings, 4 hands, 3 options; 0.7.125: chips, no tick boxes)');
+    check(id('spell-panel').querySelectorAll('button.chip.on').length===25,'all chips start lit, the three options off');
     tick('Novice');check(names()==='Healing Hands,Fireball,Telekinesis' && id('spell-more').textContent==='Hide filters (1 on)' && !id('spell-clear').disabled,'level filter');tick('Novice');
     tick('Fire');check(names()==='Healing Hands,Oakflesh,Telekinesis','type filter');tick('Fire');
     var rowBtn=function(title,text){var r=Array.prototype.filter.call(id('spell-panel').querySelectorAll('.tick-row'),function(x){return x.querySelector('.tick-title').textContent===title;})[0];return Array.prototype.filter.call(r.querySelectorAll('button'),function(x){return x.textContent===text;})[0];};
     rowBtn('Type','All off').click();check(names()==='' && id('spell-panel').querySelectorAll('.tick-row')[1].querySelectorAll('.chip.on').length===0 && id('spell-more').textContent==='Hide filters (10 on)','Type: All off unticks the whole row');
-    rowBtn('Type','All on').click();check(names().split(',').length===5 && id('spell-panel').querySelectorAll('button.chip.on').length===21,'Type: All on lights it again');
+    rowBtn('Type','All on').click();check(names().split(',').length===5 && id('spell-panel').querySelectorAll('button.chip.on').length===25,'Type: All on lights it again');
     check(!rowBtn('Only','All on'),'no All on / All off for the Only options');
     tick('Self');check(names().indexOf('Oakflesh')===-1 && names().split(',').length===4,'delivery filter');tick('Self');
     tick('At a location');check(names().indexOf('Fireball')===-1,'target-location delivery');tick('At a location');
@@ -684,7 +684,7 @@ document.getElementById('menu').onload = function () {
     id('spells-back').click();
     check(!id('spells-unlearn').hidden && !id('spells-unlearn').disabled && id('spells-unlearn').textContent==='Unlearn all…' && (id('spells-teach').compareDocumentPosition(id('spells-unlearn'))&4),'0.7.90: Unlearn all… sits next to Teach spells…');
     beforeT=sent.length;id('spells-unlearn').click();
-    check(sent.length===beforeT && !id('confirmation').hidden && id('confirm-title').textContent==="Remove all 2 taught spells from Actor '18?" && id('confirm-description').textContent.indexOf('1 spell from its own record or another mod stays.')!==-1 && id('apply').textContent==='Yes, remove 2' && doc.activeElement===id('cancel'),'0.7.90: Unlearn all asks first, with the count and the name; record spells are not counted and stay');
+    check(sent.length===beforeT && !id('confirmation').hidden && id('confirm-title').textContent==="Remove all 2 taught spells from Actor '18?" && id('confirm-description').textContent.indexOf('1 spell from its own record, its race or another mod stays.')!==-1 && id('apply').textContent==='Yes, remove 2' && doc.activeElement===id('cancel'),'0.7.90: Unlearn all asks first, with the count and the name; record spells are not counted and stay');
     id('cancel').click();check(sent.length===beforeT && id('confirmation').hidden,'0.7.90: Cancel removes nothing');
     id('spells-unlearn').click();
     frame.Date.now=function(){return realNow()+4500;};frame.npcbEscape();
@@ -1933,7 +1933,7 @@ document.getElementById('menu').onload = function () {
     check(id('spell-f-level-Novice').className==='chip' && /,lv:1,/.test(pageSent[pageSent.length-1]),'decision 10: a chip goes dark, the filter is saved');
     id('spell-f-level-Novice').click();check(id('spell-f-level-Novice').className==='chip on' && /,lv:0,/.test(pageSent[pageSent.length-1]),'and lights again');
     var f125=V125.decodeSpellFilter('so:cost-desc,sc:Illusion,lv:5,ty:3,de:8,ca:2,o:13');
-    check(f125.sort==='cost-desc' && f125.school==='Illusion' && f125.offLevel.Novice && f125.offLevel.Adept && !f125.offLevel.Apprentice && f125.offType[1] && f125.offType[2] && f125.offDel[4] && f125.offCast.conc && f125.castable && !f125.hideKnown && f125.hideRare && f125.open && V125.encodeSpellFilter(f125)==='so:cost-desc,sc:Illusion,lv:5,ty:3,de:8,ca:2,o:13','spell filter line: round trip');
+    check(f125.sort==='cost-desc' && f125.school==='Illusion' && f125.offLevel.Novice && f125.offLevel.Adept && !f125.offLevel.Apprentice && f125.offType[1] && f125.offType[2] && f125.offDel[4] && f125.offCast.conc && f125.castable && !f125.hideKnown && f125.hideRare && f125.open && V125.encodeSpellFilter(f125)==='so:cost-desc,sc:Illusion,lv:5,ty:3,de:8,ca:2,ha:0,o:13' && V125.encodeSpellFilter(V125.decodeSpellFilter('so:cost-desc,sc:,lv:0,ty:0,de:0,ca:0,ha:5,o:0'))==='so:cost-desc,sc:,lv:0,ty:0,de:0,ca:0,ha:5,o:0','spell filter line: round trip, also from before the hand filter');
     check(V125.decodeSpellFilter('so:bogus,sc:Nope,lv:x').sort==='school' && V125.decodeSpellFilter('so:bogus,sc:Nope').school==='' && /^[A-Za-z0-9,:_-]+$/.test(V125.encodeSpellFilter(f125)),'bad values fall back to the defaults; only characters the DLL accepts');
     var cf125=V125.decodeClassFilter('sk:5,p:1,o:0',{q:'',skills:{},people:false,open:false});
     check(cf125.skills['One-handed'] && cf125.skills['Archery'] && !cf125.skills['Two-handed'] && cf125.people && !cf125.open && V125.encodeClassFilter(cf125)==='sk:5,p:1,o:0','class filter line: round trip');
@@ -1949,7 +1949,7 @@ document.getElementById('menu').onload = function () {
     model.session='126';frame.npcbReceive(JSON.stringify(model));var I125=pageSent.length;
     frame.npcbOptions(JSON.stringify({page:{textSize:0,classFilter:'',spellFilter:'',spellPlugins:['mod spells.esp'],perkPlugins:[],showCk:false,imported:false},qsoFound:false,qsoTheme:-1}));
     var imp125=pageSent.slice(I125).map(function(x){return x.split('|').slice(4).join('|');});
-    check(imp125.join(';')==='textSize=130;spellFilter=so:name,sc:,lv:16,ty:0,de:0,ca:0,o:2;hidePerkPlugin=skyrim.esm;pageImported=1' && V125.textSize()===130 && doc.documentElement.style.fontSize==='20.8px' && V125.spellFilter().sort==='name' && V125.perksHidden()['skyrim.esm'] && V125.spellsHidden()['mod spells.esp'],'one-time import: what only the browser had is sent once, then pageImported=1');
+    check(imp125.join(';')==='textSize=130;spellFilter=so:name,sc:,lv:16,ty:0,de:0,ca:0,ha:0,o:2;hidePerkPlugin=skyrim.esm;pageImported=1' && V125.textSize()===130 && doc.documentElement.style.fontSize==='20.8px' && V125.spellFilter().sort==='name' && V125.perksHidden()['skyrim.esm'] && V125.spellsHidden()['mod spells.esp'],'one-time import: what only the browser had is sent once, then pageImported=1');
     frame.npcbOptions(JSON.stringify({page:{textSize:180,classFilter:'',spellFilter:'',spellPlugins:[],perkPlugins:[],showCk:true,imported:true}}));
     check(V125.textSize()===130 && V125.showCk() && pageSent.length===I125+imp125.length,'a later answer in the same opening does not undo the page (Show CK values follows)');
     model.session='127';frame.npcbReceive(JSON.stringify(model));var I126=pageSent.length;
@@ -2362,9 +2362,9 @@ document.getElementById('menu').onload = function () {
     model.slots[0].spells={known:[['00012FCD','Flames',1,1],['0001A4CC','Telekinesis',1,1],['0001C789','Own power',0,1]]};model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));
     actor17(0,'tab-spells');
     click17(id('spells-unlearn'));near17('Unlearn all','spells-unlearn');
-    check(id('confirm-title').textContent==='Remove all 2 taught spells from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach 1 of the 2 again.' && say()==='There is no undo, but you can teach the other again on Teach spells. 1 spell from its own record or another mod stays.' && id('confirm-caution').hidden,'Unlearn all: how many can’t be taught again');
+    check(id('confirm-title').textContent==='Remove all 2 taught spells from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach 1 of the 2 again.' && say()==='There is no undo, but you can teach the other again from the spell lists. 1 spell from its own record, its race or another mod stays.' && id('confirm-caution').hidden,'Unlearn all: how many can’t be taught again');
     tick17();click17(id('spell-remove-0001A4CC'));near17('Remove without a tome','spell-remove-0001A4CC');var sr=sent.length;
-    check(id('confirm-title').textContent==='Remove Telekinesis from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach Telekinesis again.' && say()==='It is not in the Teach spells list.' && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('tome')===-1 && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('asks first')!==-1,'Remove asks when Actor Builder cannot teach the spell again; it claims nothing about a tome');
+    check(id('confirm-title').textContent==='Remove Telekinesis from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach Telekinesis again.' && say()==='It is in none of the spell lists.' && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('tome')===-1 && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('asks first')!==-1,'Remove asks when Actor Builder cannot teach the spell again; it claims nothing about a tome');
     tick17();frame.npcbEscape();check(closed17() && sent.length===sr && doc.activeElement===id('spell-remove-0001A4CC'),'Esc keeps the spell');
     click17(id('spell-remove-0001A4CC'));tick17();click17(id('apply'));check(lastSent()==='1|170c|removespell|0|0001A4CC' && closed17(),'confirmed: that spell goes');
     model.session='170d';frame.npcbReceive(JSON.stringify(model));actor17(0,'tab-spells');sr=sent.length;click17(id('spell-remove-00012FCD'));check(closed17() && lastSent()==='1|170d|removespell|0|00012FCD','a spell with a tome goes at once');
@@ -2605,6 +2605,145 @@ document.getElementById('menu').onload = function () {
       kid19('19N'+i,{tab:'tab-behaviour'},true);row=id('group-behaviour-table');if(row){press19(row.querySelector('tr'),k);check(!!lrow18('behaviour','0'),'row key '+i+': the group Personality row opens its table');}
     });
     model.adultScenes=false;model.slots.forEach(function(s){s.child=s.childVoice=false;s.race='Nord';});
+    // ---- 1.1.0-test27: Spell tomes, NPC spells, Powers (design "NPC spells, powers and shouts") ----
+    var npc27={spells:[
+      {id:'0A000002',name:'Firebolt',school:'Destruction',av:20,level:'Apprentice',skill:25,desc:'A blast of fire.',ai:0,cost:30,conc:0,plugin:'Requiem.esp',tome:'',types:1,del:2,kind:'npc',hand:'LR',left:'0A000001',right:'0A000002',all:['0A000001','0A000002','0A000003'],cre:0,used:'used by 9 NPCs',twin:'Firebolt',cheap:1},
+      {id:'0A000010',name:'Conjure Wolf',school:'Conjuration',av:19,level:'Novice',skill:0,desc:'Summons a wolf.',ai:0,cost:77,conc:0,plugin:'Skyrim.esm',tome:'',types:32,del:4,kind:'npc',hand:'L',all:['0A000010'],cre:0,used:'used by 1 NPC',twin:'',cheap:0},
+      {id:'0A000011',name:'Ice Storm',school:'Destruction',av:20,level:'Adept',skill:50,desc:'x',ai:0,cost:90,conc:0,plugin:'Skyrim.esm',tome:'',types:2,del:2,kind:'npc',hand:'B',all:['0A000011'],cre:0,used:'used by 2 NPCs',twin:'Ice Storm',cheap:0},
+      {id:'0A000012',name:'Spriggan Spray',school:'Destruction',av:20,level:'Novice',skill:0,desc:'x',ai:0,cost:5,conc:1,plugin:'Skyrim.esm',tome:'',types:8,del:2,kind:'npc',hand:'E',all:['0A000012'],cre:1,used:'used by 4 creatures',twin:'',cheap:0}],
+     powers:[
+      {id:'0A000020',name:'Battle Cry',school:'Illusion',av:21,level:'Novice',skill:0,desc:'Enemies flee.',ai:1,cost:0,conc:0,plugin:'Skyrim.esm',tome:'',types:256,del:0,kind:'power',hand:'',all:['0A000020'],cre:0,used:'used by Nord',twin:'',cheap:0},
+      {id:'0A000021',name:'Night Eye',school:'Other',av:-1,level:'Novice',skill:0,desc:'See in the dark.',ai:0,cost:0,conc:0,plugin:'Skyrim.esm',tome:'',types:128,del:0,kind:'lesser',hand:'',all:['0A000021'],cre:0,used:'used by Khajiit',twin:'',cheap:0},
+      {id:'0A000022',name:'Howl',school:'Other',av:-1,level:'Novice',skill:0,desc:'x',ai:0,cost:0,conc:0,plugin:'Skyrim.esm',tome:'',types:512,del:0,kind:'power',hand:'',all:['0A000022'],cre:1,used:'used by 3 creatures',twin:'',cheap:0}]};
+    function npcs27() { spells18();frame.npcbNpcCatalog(JSON.stringify(npc27)); }
+    function known27(slot,list) { model.slots[slot].spells.known=list;model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model)); }
+    function open27(button,many,session) { open18('tab-spells',button,many,session);npcs27();if(button)id(button).click();tick17(); }
+    function rows27(list) { return Array.prototype.map.call(doc.querySelectorAll('[data-pick="'+list+'"]'),function(r){return r.querySelector('.pick').textContent;}).join(','); }
+    function tag27(list,key) { return lrow18(list,key).querySelector('.tag').textContent; }
+    function since27(n) { return sent.slice(n).filter(function(x){return /\|(teach|remove)spell\|/.test(x);}).map(function(x){return x.split('|').slice(2).join('|');}).join(' '); }
+    frame.npcbOptions(JSON.stringify({page:{textSize:100,classFilter:'',spellFilter:'',spellPlugins:[],perkPlugins:[],showCk:false,imported:true}}));
+    // the buttons
+    open27('spells-npc',false,'270');
+    check(Array.prototype.map.call(id('dock-spells').querySelectorAll('button'),function(b){return b.textContent;}).join('|')==='Known spells|Active effects|Spell tomes|NPC spells|Powers|Unlearn all…' && doc.body.textContent.indexOf('Shouts')===-1,'the buttons, no Shouts yet');
+    check(id('spells-npc').className==='active' && id('spells-teach').className==='' && id('spells-powers').className==='' && id('spells-back').className==='' && !id('spells-teach-view').hidden,'NPC spells lit and open');
+    // the list
+    check(rows27('spell')==='Conjure Wolf,Firebolt,Ice Storm','NPC spells: one row per spell, no creature spell ('+rows27('spell')+')');
+    check(id('spell-count').textContent==='Showing 3 of 3 spells. 1 more only creatures have (Filters…).','its count ('+id('spell-count').textContent+')');
+    check(tag27('spell','0A000010').indexOf('Novice Conjuration · 77 magicka · Left hand')===0 && tag27('spell','0A000002').indexOf('Apprentice Destruction · 30 magicka · Left or right hand')===0 && tag27('spell','0A000011').indexOf('· Both hands')!==-1,'the hand is on the row ('+tag27('spell','0A000002')+')');
+    check(id('spell-preview-teach').textContent==='Teach:(tick spells)' && id('spell-preview-teach').disabled,'the Teach frame');
+    // creature spells
+    id('spell-more').click();check(id('spell-creatures').textContent==='Show creature spells' && id('spell-creatures').getAttribute('aria-pressed')==='false','Show creature spells, off');
+    id('spell-creatures').click();check(rows27('spell').indexOf('Spriggan Spray')!==-1 && tag27('spell','0A000012').indexOf('only creatures have it')!==-1 && id('spell-more').textContent.indexOf('(1 on)')!==-1 && id('spell-count').textContent==='Showing 4 of 4 spells.','on: creature rows, marked');
+    check(pageSent.concat(sent).some(function(x){return /spellFilter=.*,o:24$/.test(x);}),'kept in the settings');
+    id('spells-teach').click();check(!id('spell-creatures') && id('spell-more').textContent.indexOf('on)')===-1 && rows27('spell')==='Oakflesh,Flames,Sparks' && id('spell-count').textContent==='Showing 3 of 3 spells.','Spell tomes has no such filter and shows tomes only ('+rows27('spell')+')');
+    id('spells-npc').click();check(rows27('spell').indexOf('Spriggan Spray')!==-1,'back on NPC spells: still on');id('spell-creatures').click();id('spell-more').click();
+    // the hand, at the mouse
+    click17(hit18('spell','0A000002'));check(popBtn().textContent==='Teach: Left hand' && popBtn(2).textContent==='Teach: Right hand' && popBtn(3).textContent==='Teach: Both hands','a spell for both hands: three buttons ('+popText()+')');
+    check(id('spell-preview').textContent.indexOf('Apprentice Destruction (skill 25) · Requiem.esp')!==-1 && id('spell-preview').textContent.indexOf('Hand: left or right. Teach both and ')!==-1 && id('spell-preview').textContent.indexOf('Same main effect as the spell tome Firebolt, cheaper for an NPC.')!==-1,'the info pane: hand and tome');
+    popBtn().focus();
+    key110('ArrowRight');check(doc.activeElement===popBtn(2),'Right: the right-hand button');key110('ArrowRight');check(doc.activeElement===popBtn(3),'Right: both hands');key110('ArrowLeft');check(doc.activeElement===popBtn(2),'Left: back');
+    var n27=sent.length;click17(popBtn());check(since27(n27)==='teachspell|0|0A000001' && !popOpen(),'Left hand sends the left-hand record ('+since27(n27)+')');
+    known27(0,[['0A000001','Firebolt',1,1,'Destruction','Apprentice',0,1,'L']]);answer18('Taught');answer18('ok');
+    check(tag27('spell','0A000002').indexOf('Left hand known · ')===0 && !lrow18('spell','0A000002').querySelector('input').disabled,'one hand known: the row says which, still to tick');
+    click17(hit18('spell','0A000002'));check(popText()==='Teach: Right hand' && !popBtn(2),'only the missing hand is left ('+popText()+')');n27=sent.length;click17(popBtn());check(since27(n27)==='teachspell|0|0A000002','Right hand sends the right-hand record');
+    known27(0,[['0A000003','Firebolt',0,1,'Destruction','Apprentice',0,1,'L'],['0A000002','Firebolt',1,1,'Destruction','Apprentice',0,1,'R']]);answer18('Taught');answer18('ok');
+    check(tag27('spell','0A000002').indexOf('Known · ')===0 && lrow18('spell','0A000002').querySelector('input').disabled,'another left-hand record of the same spell counts as the left hand');
+    // both hands: one press, two records
+    open27('spells-npc',false,'271');n27=sent.length;click17(hit18('spell','0A000002'));click17(popBtn(3));answer18('Taught');answer18('Taught');answer18('ok');check(since27(n27)==='teachspell|0|0A000001 teachspell|0|0A000002','Both hands sends both, one after another ('+since27(n27)+')');
+    open27('spells-npc',false,'272');n27=sent.length;click17(hit18('spell','0A000002'));t126+=150;mouse110(hit18('spell','0A000002'),2);answer18('Taught');answer18('Taught');answer18('ok');check(since27(n27)==='teachspell|0|0A000001 teachspell|0|0A000002','a double-click teaches both hands');
+    // ticks
+    open27('spells-npc',false,'273');lrow18('spell','0A000002').querySelector('input').click();lrow18('spell','0A000010').querySelector('input').click();check(id('spell-preview-teach').textContent==='Teach:2 spells','two ticked');
+    id('spells-teach').click();check(id('spell-preview-teach').textContent==='Teach:(tick spells)','the other list does not count them');id('spells-npc').click();check(id('spell-preview-teach').textContent==='Teach:2 spells','they are still ticked');
+    n27=sent.length;id('spell-preview-teach').click();for(var q27=0;q27<5;q27++)answer18('Taught');check(since27(n27)==='teachspell|0|0A000001 teachspell|0|0A000002 teachspell|0|0A000010','ticked: both hands where that exists ('+since27(n27)+')');
+    check(id('spell-preview-teach').textContent==='Teach:(tick spells)','the ticks are gone');
+    click17(hit18('spell','0A000010'));check(popText()==='Teach: Conjure Wolf' && !popBtn(2) && id('spell-preview').textContent.indexOf('Hand: left only.')!==-1 && id('spell-preview').textContent.indexOf('Same main effect')===-1,'one hand: one button, as a tome');tick17();frame.npcbEscape();
+    keys18('NPC spell','spell','0A000010','|teachspell|0|0A000010');
+    // powers
+    open27('spells-powers',false,'274');check(rows27('spell')==='Battle Cry,Night Eye' && id('spell-count').textContent==='Showing 2 of 2 powers. 1 more only creatures have (Filters…).','Powers ('+rows27('spell')+' '+id('spell-count').textContent+')');
+    check(!id('spell-school') && id('spell-sort').getAttribute('data-value')==='name' && id('spell-preview-teach').textContent==='Teach:(tick powers)' && id('spell-teach-hint').textContent.indexOf('Click a power for its Teach button at the mouse')===0,'no School, sorted by name, its own words');
+    check(tag27('spell','0A000020').indexOf('Power, once a day · used by Nord')===0 && tag27('spell','0A000021').indexOf('Lesser power · used by Khajiit')===0,'the kind and who has it');
+    id('spell-more').click();check(!id('spell-castable') && !id('spell-hideRare') && id('spell-hideKnown').textContent==='Hide powers it already knows' && id('spell-creatures').textContent==='Show creature powers' && id('spell-panel').textContent.indexOf('Novice')===-1 && id('spell-panel').textContent.indexOf('Concentration')===-1,'Powers: only the filters that fit');
+    check(V8.tipsCovered().length===0,'every button on Powers has a tip ('+V8.tipsCovered().join(', ')+')');id('spell-more').click();
+    click17(hit18('spell','0A000021'));var pv27=id('spell-preview').textContent;check(popText()==='Teach: Night Eye' && pv27.indexOf('Lesser power · Skyrim.esm')!==-1 && pv27.indexOf('Used by Khajiit.')!==-1 && pv27.indexOf('Powers cost no magicka and need no skill.')!==-1 && pv27.indexOf('Costs')===-1 && pv27.indexOf('Needs')===-1,'a power: no cost, no skill ('+pv27+')');
+    n27=sent.length;click17(popBtn());check(since27(n27)==='teachspell|0|0A000021','a power is sent as a spell is');answer18('Taught');answer18('ok');
+    cycle27();function cycle27() { id('spell-sort').click();check(id('spell-sort').getAttribute('data-value')==='plugin','Powers: sort by mod');id('spell-sort').click();check(id('spell-sort').getAttribute('data-value')==='name','and back');id('spells-npc').click();check(id('spell-sort').getAttribute('data-value')==='school' && !!id('spell-school'),'the spells keep their own sort'); }
+    // search, hide, Esc
+    id('spells-powers').click();id('spell-search').value='eye';id('spell-search').oninput();check(rows27('spell')==='Night Eye','search in Powers');id('spell-search').focus();frame.npcbEscape();check(rows27('spell')==='Battle Cry,Night Eye','Esc clears the search first');
+        tick17();frame.npcbEscape();check(!id('spells-known-view').hidden && id('spells-back').className==='active' && id('spells-powers').className==='','Esc: back to Known spells ('+id('spells-known-view').hidden+id('spells-back').className+'-'+id('spells-powers').className+id('spells').hidden+')');
+    id('spells-powers').click();click17(hit18('spell','0A000021'));tick17();frame.npcbEscape();n27=sent.length;check(id('spell-hide-one').textContent==='Hide Night Eye','Hide names it');id('spell-hide-one').click();check(rows27('spell')==='Battle Cry' && sent.slice(n27).some(function(x){return x.indexOf('hideSpell=skyrim.esm|21')!==-1;}),'Hide a power');
+    id('spell-hidden-list').click();check(id('hs-list').textContent.indexOf('Night Eye')!==-1 && id('hs-list').textContent.indexOf('Lesser power')!==-1,'Hidden spells lists it');id('hs-list').querySelector('button.pick').click();id('hs-unhide').click();id('hs-close').click();check(rows27('spell')==='Battle Cry,Night Eye','and brings it back');
+    // Known spells
+    open27('',false,'275');known27(0,[['0A000020','Battle Cry',0,1,'Illusion','Novice',0,2,''],['0A000021','Night Eye',1,1,'Other','Novice',0,3,''],['0A000001','Firebolt',1,1,'Destruction','Apprentice',0,1,'L'],['00012FCD','Flames',1,1,'Destruction','Novice',1,0,'']]);
+    var kt27=Array.prototype.map.call(id('spells-known').children,function(r){return r.children[0].textContent;}).join('|');
+    check(kt27==='Spells|Flames|NPC spells|FireboltLeft hand|Powers|Battle Cry|Night Eye','Known spells under headings ('+kt27+')');
+    check(id('spells-known').children[6].children[2].textContent==='Lesser power' && id('spells-known').children[5].children[2].textContent==='Power, once a day' && id('spells-known').children[5].children[3].textContent==='—' && id('spells-known').children[5].children[4].textContent==='from race / record / another mod' && id('spells-known').children[6].children[4].textContent==='Remove','a power in the table');
+    id('spells-known').children[5].click();check(id('spell-preview').textContent.indexOf('Enemies flee.')!==-1 && id('spell-preview').textContent.indexOf('race, own record or another mod')!==-1,'its info');
+    id('spells-known').children[0].click();check(id('spells-known').children[5].className==='selected','a heading does nothing');
+    n27=sent.length;click17(id('spell-remove-0A000001'));check(since27(n27)==='removespell|0|0A000001' && id('confirmation').hidden,'an NPC spell goes at once: it can be taught again');answer18('Removed');answer18('ok');
+    click17(id('spells-unlearn'));check(id('confirm-title').textContent.indexOf('Remove all 3 taught spells and powers from ')===0 && id('confirm-warning').hidden!==false && say().indexOf('you can teach them again from the spell lists. 1 power from its own record, its race or another mod stays.')!==-1,'Unlearn all counts all three kinds ('+id('confirm-title').textContent+' / '+say()+')');tick17();frame.npcbEscape();
+    known27(0,[['00012FCD','Flames',1,1,'Destruction','Novice',1,0,'']]);check(id('spells-known').children.length===1,'plain spells alone: no heading');
+    // Group edit
+    open27('',true,'276');check(['group-teach','group-npc-spells','group-powers'].map(function(b){return id(b).textContent;}).join('|')==='Spell tomes|NPC spells|Powers' && id('group-teach').className==='active','Group edit has the same lists');
+    id('group-npc-spells').click();check(id('group-npc-spells').className==='active' && doc.activeElement===id('group-npc-spells') && rows27('gspell')==='Conjure Wolf,Firebolt,Ice Storm' && id('gspell-count').textContent.indexOf('Showing 3 of 3 spells.')===0,'its NPC spells');
+    click17(hit18('gspell','0A000002'));check(popBtn().textContent==='Teach to 3: Left hand' && popBtn(2).textContent==='Teach to 3: Right hand' && popBtn(3).textContent==='Teach to 3: Both hands','group: the hand at the mouse ('+popText()+')');
+    n27=sent.length;click17(popBtn(2));for(q27=0;q27<5;q27++)answer18('Taught');check(since27(n27)==='teachspell|0|0A000002 teachspell|1|0A000002 teachspell|2|0A000002','group: the right hand to each ('+since27(n27)+')');
+    known27(1,[['0A000001','Firebolt',1,1,'Destruction','Apprentice',0,1,'L']]);click17(hit18('gspell','0A000002'));check(popBtn().textContent==='Teach to 2 of 3: Left hand' && popBtn(3).textContent==='Teach to 3: Both hands','group: an Actor that has a hand is left out of it ('+popText()+')');tick17();frame.npcbEscape();
+    lrow18('gspell','0A000002').querySelector('input').click();n27=sent.length;id('gspell-teach').click();for(q27=0;q27<8;q27++)answer18('Taught');check(since27(n27)==='teachspell|0|0A000001 teachspell|0|0A000002 teachspell|1|0A000001 teachspell|1|0A000002 teachspell|2|0A000001 teachspell|2|0A000002','group ticks: both hands; the one that knows it is asked, so the log has its answer ('+since27(n27)+')');
+    id('group-powers').click();check(rows27('gspell')==='Battle Cry,Night Eye' && !id('gspell-school') && id('gspell-teach').textContent==='Teach 3:(tick powers)','group: Powers');
+    check(V8.tipsCovered().length===0,'group: every button has a tip ('+V8.tipsCovered().join(', ')+')');
+    click17(hit18('gspell','0A000020'));check(popText()==='Teach to 3: Battle Cry' && id('gspell-preview').textContent.indexOf('Base cost')===-1 && id('gspell-preview').textContent.indexOf('Used by Nord.')!==-1,'group: a power');tick17();frame.npcbEscape();
+    keys18('Group power','gspell','0A000020','|teachspell|0|0A000020');
+    id('group-teach').click();check(id('group-teach').className==='active' && rows27('gspell')==='Oakflesh,Flames,Sparks','group: back to Spell tomes');
+    // a menu that gets no NPC catalog (an older DLL): the lists say so
+    open18('tab-spells','spells-npc',false,'277');frame.npcbNpcCatalog(JSON.stringify({spells:[],powers:[]}));check(id('spell-catalog').textContent==='No NPC spells found in this load order.' && id('spell-preview').textContent==='No NPC spells found in this load order.','no NPC spells: it says so');
+    id('spells-powers').click();check(id('spell-catalog').textContent==='No powers found in this load order.','no powers: it says so');id('spells-back').click();
+    // ---- 1.1.0-test29: Active effects, the Hand filter, how long a spell lasts and "only in combat" ----
+    function fx29(slot,list) { model.slots[slot].spells.effects=list;model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model)); }
+    function sent29(n) { return sent.slice(n).filter(function(x){return /\|cleareffect\|/.test(x);}).map(function(x){return x.split('|').slice(2).join('|');}).join(' '); }
+    function chip29(code) { return id('spell-f-hand-'+code); }
+    frame.npcbOptions(JSON.stringify({page:{textSize:100,classFilter:'',spellFilter:'',spellPlugins:[],perkPlugins:[],showCk:false,imported:true}}));
+    open27('',false,'290');
+    check(!id('spells-unlearn').hidden && id('effects-tools').hidden && id('spells-effects').textContent==='Active effects' && id('spells-effects').className==='','Known spells: Unlearn all, no Clear all');
+    id('spells-effects').click();
+    check(!id('spells-effects-view').hidden && id('spells-known-view').hidden && id('spells-teach-view').hidden && id('spells-effects').className==='active' && id('spells-back').className==='' && id('spells-unlearn').hidden && !id('effects-tools').hidden,'Active effects opens with its own button');
+    // 1.1.0-test30 (items 151, 152): Clear all sits under the effect's info; the list names the mod
+    check(id('effects-tools').parentNode===id('spell-pane') && !id('dock-spells').contains(id('effects-clear')) && id('spell-hide-one').parentNode.hidden && id('effects-clear').getBoundingClientRect().top>=id('spell-preview').getBoundingClientRect().bottom-1 && id('effects-clear').getBoundingClientRect().bottom<=id('spell-pane').getBoundingClientRect().bottom+1,'Clear all sits under the info pane text');
+    check(id('effects-clear').disabled && id('effects-clear').getAttribute('data-tip')==='Nothing is running that could be ended.' && id('spells-effects-list').textContent.indexOf('Nothing is running on ')===0,'nothing runs: it says so, Clear all greyed with the reason');
+    fx29(0,[['0003AE9F','Flame Cloak','Flame Cloak, Fire Damage',42,'',0,'Skyrim.esm','Burns for <10>.'],['0005AD5E','Fear','Fear',3725,'Bandit',1,'Skyrim.esm',''],['FF000123','Odd one','',0,'unknown',0,'','']]);
+    var er29=Array.prototype.map.call(id('spells-effects-list').children,function(r){return Array.prototype.map.call(r.children,function(c){return c.textContent;}).join('/');}).join('|');
+    check(er29==='Flame CloakFlame Cloak, Fire Damage/Skyrim.esm/itself/42 s/Remove|Fear/Skyrim.esm/Bandit/1 h 2 min (asleep)/Remove|Odd one/made in game/unknown/0 s/Remove','one row per spell ('+er29+')');
+    check(id('spells-effects').textContent==='Active effects (3)' && !id('effects-clear').disabled && V8.tipsCovered().length===0,'the count on the button, every button has a tip ('+V8.tipsCovered().join(', ')+')');
+    check(id('spell-preview').textContent==='Click an effect to see what it does.','the info pane asks for a click');
+    id('spells-effects-list').children[0].click();check(id('spell-preview').textContent.indexOf('Flame Cloak')===0 && id('spell-preview').textContent.indexOf('Burns for <10>.')!==-1 && id('spell-preview').textContent.indexOf('from Skyrim.esm')!==-1 && id('spell-preview').textContent.indexOf(' itself. Time left: 42 s.')!==-1,'its info ('+id('spell-preview').textContent+')');
+    id('spells-effects-list').children[1].click();check(id('spell-preview').textContent.indexOf('Cast by Bandit.')!==-1 && id('spell-preview').textContent.indexOf('Asleep')!==-1 && id('spells-effects-list').children[1].className==='selected asleep','an asleep effect says so');
+    var n29=sent.length;click17(id('effect-remove-0003AE9F'));check(sent29(n29)==='cleareffect|0|0003AE9F' && id('confirmation').hidden && id('effects-clear').disabled,'Remove sends that spell at once ('+sent29(n29)+')');
+    fx29(0,[['0005AD5E','Fear','Fear',3725,'Bandit',1,'Skyrim.esm','']]);answer18('Removed Flame Cloak from Aria. It ends when you close the menu.');answer18('ok');
+    check(id('spells-effects-list').children.length===1 && id('spells-effects').textContent==='Active effects (1)' && id('spells-feedback').textContent==='' && !id('effects-clear').disabled,'the row is gone, no line left behind ('+id('spells-feedback').textContent+')');
+    n29=sent.length;click17(id('effects-clear'));check(sent29(n29)==='cleareffect|0|all','Clear all sends one command');fx29(0,[]);answer18('Removed Fear from Aria. It ends when you close the menu.');answer18('ok');
+    check(id('effects-clear').disabled && id('spells-effects').textContent==='Active effects','then nothing is left');
+    tick17();frame.npcbEscape();check(!id('spells-known-view').hidden && id('spells-effects-view').hidden && id('spells-back').className==='active','Esc: back to Known spells');
+    id('spells-effects').click();id('spells-npc').click();check(id('spells-effects-view').hidden && !id('spells-teach-view').hidden && id('effects-tools').hidden && !id('spell-hide-one').parentNode.hidden,'a list closes it');
+    // the Hand filter
+    if(id('spell-panel').hidden)id('spell-more').click();
+    check(chip29('L').textContent==='Left hand only' && chip29('R').textContent==='Right hand only' && chip29('E').textContent==='Either hand' && chip29('B').textContent==='Both hands at once','the Hand chips');
+    check(rows27('spell')==='Conjure Wolf,Firebolt,Ice Storm','all on: every row');chip29('L').click();check(rows27('spell')==='Firebolt,Ice Storm' && id('spell-more').textContent.indexOf('(1 on)')!==-1,'left only off');
+    chip29('E').click();check(rows27('spell')==='Ice Storm','either hand off: a row with a left and a right version goes too');chip29('B').click();chip29('L').click();check(rows27('spell')==='Conjure Wolf','only left-hand spells ('+rows27('spell')+')');
+    check(pageSent.some(function(x){return /spellFilter=.*,ha:12,o:8$/.test(x);}),'kept in the settings ('+pageSent[pageSent.length-1]+')');
+    id('spells-powers').click();check(!chip29('L') && rows27('spell')==='Battle Cry,Night Eye' && id('spell-more').textContent.indexOf('on)')===-1,'Powers have no Hand filter');
+    id('spells-npc').click();id('spell-clear').click();check(rows27('spell')==='Conjure Wolf,Firebolt,Ice Storm','Clear filters turns it off');
+    check(frame.npcbValidation.spellFilter().offHand.L===undefined,'nothing kept off');
+    // spell tomes: the hand comes from eq; notes on length and combat
+    var cat29=cat18.map(function(x,i){return Object.assign({},x,[{eq:'B',conc:0,dur:60},{eq:'E',conc:0,dur:150,upto:1,combat:1},{eq:''}][i]);});
+    id('spells-teach').click();frame.npcbSpellCatalog(JSON.stringify(cat29));
+    check(tag27('spell','0002DD2A').indexOf(' · Both hands')!==-1 && tag27('spell','0005AD5E').indexOf(' · combat only')!==-1 && tag27('spell','00012FCD').indexOf('hand')===-1,'tags of tome spells ('+tag27('spell','0005AD5E')+')');
+    click17(hit18('spell','0002DD2A'));check(popText()==='Teach: Sparks' && id('spell-preview').textContent.indexOf('Lasts 60 seconds.Hand: both hands at once.')!==-1,'a two-handed tome: one Teach button, how long it lasts ('+id('spell-preview').textContent+')');tick17();frame.npcbEscape();
+    click17(hit18('spell','0005AD5E'));check(id('spell-preview').textContent.indexOf('Lasts up to 2.5 minutes.Only works in combat:')!==-1,'up to, and only in combat ('+id('spell-preview').textContent+')');tick17();frame.npcbEscape();
+    click17(hit18('spell','00012FCD'));check(id('spell-preview').textContent.indexOf('Lasts')===-1,'nothing to say: no line');tick17();frame.npcbEscape();
+    if(id('spell-panel').hidden)id('spell-more').click();chip29('E').click();check(rows27('spell')==='Sparks','the Hand filter on tomes; a spell with no hand fits none ('+rows27('spell')+')');id('spell-clear').click();id('spell-more').click();
+    // Group edit shares the filter; a reopened menu starts at Known spells; text size 200 % keeps the buttons readable
+    open27('',true,'291');id('group-npc-spells').click();if(id('gspell-panel').hidden)id('gspell-more').click();id('gspell-f-hand-L').click();check(rows27('gspell')==='Firebolt,Ice Storm','Group edit has the Hand filter');id('gspell-clear').click();id('gspell-more').click();
+    open27('',false,'292');check(!id('spells-known-view').hidden && id('spells-effects-view').hidden,'an Actor opens at Known spells');
+    frame.npcbSpellCatalog(JSON.stringify(cat18));
     // nothing left anywhere that asks in the middle by itself: a question with no click to open at still works there
     key110('F9');frame.npcbValidation.groupConfirm('Plain?','Text','',function(){});check(!id('confirmation').hidden && !id('confirmation').classList.contains('at-mouse'),'no click: the middle of the screen');id('cancel').click();
     frame.Date.now=realNow;
