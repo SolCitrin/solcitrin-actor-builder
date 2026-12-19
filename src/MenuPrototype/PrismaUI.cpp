@@ -560,12 +560,13 @@ namespace NPCB::Prisma
                     Publish();
                     return;
                 }
-                Actions::Select(command.slot, command.verb == "follower" ? 12 : command.verb == "loadpreset" ? 10 : command.verb == "revive" ? 9 : command.verb == "class" ? 8 : command.verb == "combatstyle" ? 7 : command.verb == "social" ? 6 : command.verb == "voice" ? 5 : command.verb == "reset" ? 4 : command.verb == "race" ? 3 : command.verb == "rename" ? 2 : recall ? 1 : 0, roster.names[slot]);
+                Actions::Select(command.slot, command.verb == "resetclothes" ? 14 : command.verb == "follower" ? 12 : command.verb == "loadpreset" ? 10 : command.verb == "revive" ? 9 : command.verb == "class" ? 8 : command.verb == "combatstyle" ? 7 : command.verb == "social" ? 6 : command.verb == "voice" ? 5 : command.verb == "reset" ? 4 : command.verb == "race" ? 3 : command.verb == "rename" ? 2 : recall ? 1 : 0, roster.names[slot]);
                 if (!Actions::Confirm(command.text)) {
                     Actions::Cancel();
                     Say(command.verb == "follower" ? "Follower command was malformed. Nothing queued." :
                         command.verb == "loadpreset" ? "Preset request was malformed. Nothing loaded." :
                         command.verb == "revive" ? "Revive request was malformed. Nothing queued." :
+                        command.verb == "resetclothes" ? "Reset Clothes request was malformed. Nothing queued." :
                         command.verb == "class" ? "Choose one of the listed classes." :
                         command.verb == "combatstyle" ? "Choose one of the listed combat styles." :
                         command.verb == "social" ? "Follower request was malformed. Nothing queued." :

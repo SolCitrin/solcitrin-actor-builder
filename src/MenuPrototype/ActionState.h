@@ -18,7 +18,7 @@ namespace NPCB::Actions
     struct Request
     {
         int slot;
-        int action; // 0 deploy, 1 recall, 2 rename, 3 race, 4 reset, 5 voice, 6 social, 7 combat style, 8 class, 9 revive, 10 load preset, 12 follower command (0.7.88; newName = recruit / wait / follow / dismiss). 11 (keep look, 0.7.80) was removed in 0.7.94: no button sent it after 0.7.81, so the number stays unused
+        int action; // 0 deploy, 1 recall, 2 rename, 3 race, 4 reset, 5 voice, 6 social, 7 combat style, 8 class, 9 revive, 10 load preset, 12 follower command (0.7.88; newName = recruit / wait / follow / dismiss), 13 Prepare to uninstall, 14 Reset Clothes (1.2.1-test1, roadmap 167). 11 (keep look, 0.7.80) was removed in 0.7.94: no button sent it after 0.7.81, so the number stays unused
         std::string name;
         std::uint64_t generation;
         std::string newName;
@@ -65,7 +65,7 @@ namespace NPCB::Actions
     }
     inline void Select(int slot, int action, const std::string& name)
     {
-        if (slot < 0 || slot >= 20 || action < 0 || action > 13 || action == 11 || !Available()) {
+        if (slot < 0 || slot >= 20 || action < 0 || action > 14 || action == 11 || !Available()) {
             return;
         }
         std::scoped_lock lock(mutex);
@@ -145,7 +145,7 @@ namespace NPCB::Actions
             selection->keepFace = keepFace;
             selection->noVampireFace = noFace;
         }
-        if ((selection->action == 4 || selection->action == 9 || selection->action == 13) && !newName.empty()) { return false; } // 0.7.120: 13 = Prepare to uninstall
+        if ((selection->action == 4 || selection->action == 9 || selection->action == 13 || selection->action == 14) && !newName.empty()) { return false; } // 0.7.120: 13 = Prepare to uninstall; 1.2.1-test1: 14 = Reset Clothes
         if (selection->action == 6) {
             bool follower = false, marriage = false;
             int rank = 0;

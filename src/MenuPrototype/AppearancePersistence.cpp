@@ -39,6 +39,7 @@
 #include <thread>
 #include <utility>
 #include <objbase.h>
+#include "ChildClothesTokens.h" // 1.2.1-test3: ChildBodyDrawn
 
 namespace NPCB::Startup { void LogBridge(const char*) noexcept; }
 
@@ -1473,6 +1474,7 @@ namespace NPCB::Appearance
             vm->RegisterFunction("OriginalVoice", "NPCBAppearance", OriginalVoice);
             vm->RegisterFunction("VoiceName", "NPCBAppearance", VoiceName);
             vm->RegisterFunction("IsChildVoice", "NPCBAppearance", IsChildVoiceNative);           // 1.1.0-test19
+            vm->RegisterFunction("ChildBodyDrawn", "NPCBAppearance", ChildClothesTokens::ChildBodyDrawn); // 1.2.1-test3
             vm->RegisterFunction("ChildVoiceRefusal", "NPCBAppearance", ChildVoiceRefusalNative); // 1.1.0-test19
             vm->RegisterFunction("ResolveCombatStyle", "NPCBAppearance", ResolveCombatStyle);
             vm->RegisterFunction("OriginalCombatStyle", "NPCBAppearance", OriginalCombatStyle);

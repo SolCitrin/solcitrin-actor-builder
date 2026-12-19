@@ -2582,6 +2582,12 @@ document.getElementById('menu').onload = function () {
     click17(hit18('rank','3'));check(lastSent()==='1|190H|social|0|F0M0R3','Ally is allowed');
     kid19('190I',{childVoice:[1],tab:'tab-follower'},true);click17(hit18('rank','4'));check(popText()==='Save for 2 of 3: Lover' && id('fp-notes').textContent.indexOf('Actors with a child voice among them are left out')!==-1,'group: the one with a child voice is left out of Lover');tick17();frame.npcbEscape();
     kid19('190J',{childVoice:[0],child:[1],tab:'tab-follower'},true);check(id('fp-notes').textContent.indexOf('Children and Actors with a child voice among them')!==-1,'group: both kinds are named');
+    // 1.2.1-test1 (roadmap 167): Reset Clothes, next to Child can fight; children only, sends resetclothes with no text
+    kid19('121A',{child:[0],tab:'tab-follower'});var rc121=id('fp-resetclothes');
+    check(!rc121.hidden && !rc121.disabled && rc121.textContent==='Reset Clothes' && rc121.previousSibling===id('fp-childfight') && (rc121.getAttribute('data-tip')||'').indexOf('Closes the menu')!==-1,'a child: Reset Clothes shows next to Child can fight, with its tip');
+    rc121.click();check(lastSent()==='1|121A|resetclothes|0|','Reset Clothes sends resetclothes for the slot, no text');
+    kid19('121B',{tab:'tab-follower'});check(id('fp-resetclothes').hidden,'an adult: no Reset Clothes');
+    kid19('121C',{child:[1],tab:'tab-follower'},true);check(id('fp-resetclothes').hidden,'Group edit: no Reset Clothes');
     // race names
     kid19('190K',{child:[0],tab:'tab-stats'});check(id('npc').textContent.indexOf('Nord Child')!==-1,'Overview: Race says Nord Child');
     check(V.sameRace({race:'Nord Child',child:true},{name:'Nord Child',child:true}) && V.sameRace({race:'Nord',child:true},{name:'Nord',child:true}) && !V.sameRace({race:'Nord Child',child:true},{name:'Nord'}) && !V.sameRace({race:'Nord'},{name:'Nord Child',child:true}),'a child race is never its adult race');

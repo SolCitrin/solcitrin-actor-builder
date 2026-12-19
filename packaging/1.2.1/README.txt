@@ -1,4 +1,4 @@
-SolCitrin Actor Builder 1.2.0
+SolCitrin Actor Builder 1.2.1
 =============================
 
 Description
@@ -15,6 +15,11 @@ Main features
 - Child Actors: turn an Actor into a Nord, Imperial, Redguard or Breton child, with a child's size, face, hair and
   clothes, and back into the adult it was. Children can follow you; "Child can fight" on the Follower page decides
   whether they fight or run away.
+- Children's clothes: children wear Child's Clothes and shoes. Dress them like adopted children: trade them an
+  outfit such as "Girl's Outfit, Green" (merchants sell these with Hearthfire, and Prince and the Pauper adds more).
+  No adoption needed. "Reset Clothes" on the Follower page puts the standard clothes back and returns the outfit
+  they wore. Outfit mods such as Simple Outfit System work on them too. Adult clothes and armour are invisible on a
+  child (the game has no child version of them).
 - NPC spells and powers: two lists next to the spell tomes, with the spells and powers that NPCs in your load order
   use. Teach a spell for the left hand, the right hand or both, and filter the lists by hand.
 - Active effects: see which spells and powers are running on an Actor, which mod each one comes from and how long it
@@ -63,6 +68,8 @@ Compatibility
 - Mods that change Skyrim's children (RS Children Overhaul, Simple Children) - Actor Builder's child Actors take
   that mod's look: head, hair and skin. Without such a mod they have the game's own child look. Nothing from those
   mods is included.
+- Prince and the Pauper - Recommended for more children's clothes. Its outfits work on Actor Builder's children
+  without adopting them. Tested with 4.1.
 - OStim and SexLab - While either is installed, child voices can only be given to child Actors, not to adults.
 - Two plugins: NPCBuilder.esp and NPCBBackstageCell.esp. Both need only Skyrim.esm. They are full plugins (not ESL
   flagged) and use two load order slots.
@@ -111,6 +118,8 @@ they are still there if you install Actor Builder again. Some leftover script da
 
 Changelog
 ---------
+1.2.1: children's clothes: outfits from Hearthfire and Prince and the Pauper work on child Actors without adoption,
+a "Reset Clothes" button, and outfit mods no longer lose a child's clothes.
 1.2.0: NPC spells and powers, an Active effects page and a filter by hand. Fixes: faces that turned black after a
 change of place, the hotkey when Prisma UI is missing, "Create bug report" pressed twice, your character's name in
 bug reports, interrupted group actions, an old Survival setting in the menu, and preset folders you renamed yourself.
@@ -146,6 +155,6 @@ Child damage and combat patches adapted from powerofthree's Slayable Offspring S
 
 User appreciation
 -----------------
-Aetheriumdovakiin - suggested child Actors (1.1.0)
+Aetheriumdovakiin - suggested child Actors (1.1.0) and reported that children couldn't change clothes (1.2.1)
 trebot - reported a crash before the main menu (1.0.2)
 tuurnbuckle - confirmed it works with CHIM

@@ -82,6 +82,9 @@ Bool Function RestoreSkinTone(Actor npc, String presetKey) Global Native
 Bool Function ApplyRaceEyes(Actor npc) Global Native
 ; 0.3.58: the NPC's own eyes back onto its record before a face snapshot or another look is loaded. True = changed.
 Bool Function ShowOwnEyes(Actor npc) Global Native
+; 1.2.1-test3 (NPCBMenu.dll, invisible child body after a clothes token): is the body slot drawn? 0 = no 3D loaded,
+; 1 = drawn, 2 = an item is worn on the body but has no 3D, 3 = nothing on the body slot. The DLL logs what it saw.
+Int Function ChildBodyDrawn(Actor npc, String label) Global Native
 ; 0.3.59 (menu 0.7.96, fix B): the preset RaceMenu should load for presetKey on the NPC's current race: on a human, elf
 ; or orc vampire race an immutable copy with the race's eyes (made once), else presetKey itself.
 String Function RaceLookKey(String presetKey, Actor npc) Global Native

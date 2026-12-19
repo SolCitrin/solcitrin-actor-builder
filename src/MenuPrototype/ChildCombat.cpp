@@ -499,51 +499,6 @@ namespace NPCB::ChildCombat
             }
         }
 
-        // 1.0.1-test11 (item 114, user test10 C3 + D5: Child's Clothes "didn't get put back on" after Revive, and none of
-        // the ten Actors turned into children in a group kept them): the controller's DressChild put them on (log "Child's
-        // Clothes put on", inventory count 1) and the game took them off again moments later. Every 3 s, a loaded SCAB
-        // child that wears nothing made for children in the body slot but carries Child's Clothes Skyrim.esm 0467BF puts
-        // them on again. A line per time, at most 5 per slot per session (then one "keeps taking them off" line).
-        constexpr RE::FormID kChildClothes = 0x0467BF;
-        std::array<int, 20> dressLogs{};
-
-        bool FitsChild(const RE::TESObjectARMO* armor)
-        {
-            if (!armor) { return false; }
-            for (const auto* addon : armor->armorAddons) {
-                if (!addon) { continue; }
-                for (const auto* race : addon->additionalRaces) {
-                    const auto id = race ? race->GetFormID() : 0;
-                    if (id == 0x02C659 || id == 0x02C65A || id == 0x02C65B || id == 0x02C65C) { return true; }
-                }
-            }
-            return false;
-        }
-
-        void DressCheck() // main thread
-        {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            auto* clothes = data ? data->LookupForm<RE::TESObjectARMO>(kChildClothes, "Skyrim.esm") : nullptr;
-            auto* equip = RE::ActorEquipManager::GetSingleton();
-            if (!clothes || !equip) { return; }
-            for (int slot = 0; slot < 20; ++slot) {
-                auto* actor = data->LookupForm<RE::Actor>(static_cast<RE::FormID>(0x900 + slot), "NPCBuilder.esp");
-                if (!actor || SlotOf(actor) != slot || !IsScabChild(actor) || !actor->Is3DLoaded() || actor->IsDead() || actor->IsDisabled()) { continue; }
-                if (FitsChild(actor->GetWornArmor(RE::BGSBipedObjectForm::BipedObjectSlot::kBody))) { continue; }
-                const auto counts = actor->GetInventoryCounts([clothes](RE::TESBoundObject& item) { return &item == clothes; });
-                const auto it = counts.find(clothes);
-                if (it == counts.end() || it->second <= 0) { continue; }
-                equip->EquipObject(actor, clothes, nullptr, 1, nullptr, false, false, false, true);
-                auto& logged = dressLogs[static_cast<std::size_t>(slot)];
-                if (logged < 5) {
-                    Log(std::format("slot {} (child): Child's Clothes put on again (the game had taken them off).", slot + 1));
-                } else if (logged == 5) {
-                    Log(std::format("slot {} (child): the game keeps taking Child's Clothes off; still putting them back (no more lines).", slot + 1));
-                }
-                ++logged;
-            }
-        }
-
         std::atomic<bool> watching{false};
         void StartWatch()
         {
@@ -554,7 +509,7 @@ namespace NPCB::ChildCombat
                     auto* ui = RE::UI::GetSingleton();
                     if (ui && ui->GameIsPaused()) { continue; }
                     if (auto* tasks = SKSE::GetTaskInterface()) {
-                        tasks->AddTask([] { DressCheck(); SizeCheck(); UnblockSpots(false, "5 minutes over"); });
+                        tasks->AddTask([] { SizeCheck(); UnblockSpots(false, "5 minutes over"); }); // 1.2.1-test1: DressCheck gone (child clothes are an outfit now)
                     }
                 }
             }).detach();
@@ -729,7 +684,7 @@ namespace NPCB::ChildCombat
         if (auto* source = RE::ScriptEventSourceHolder::GetSingleton()) {
             source->AddEventSink<RE::TESFurnitureEvent>(&furnitureEvents);
             source->AddEventSink<RE::TESSwitchRaceCompleteEvent>(&raceEvents);
-            StartWatch(); // 1.0.1-test11: Child's Clothes watch + lean-spot flags timing out
+            StartWatch(); // 1.0.1-test11: size check + lean-spot flags timing out (1.2.1-test1: the Child's Clothes watch is gone)
             Log("furniture watch installed (child Actors get up from lean spots only; any Actor gets up on a race change, item 111).");
         }
         InheritAdultNumbers();

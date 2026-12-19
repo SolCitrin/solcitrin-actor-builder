@@ -13,6 +13,7 @@
 #include "FollowerRouter.h"
 #include "ChildCombat.h" // 1.0.1-test7
 #include "ChildLook.h" // 1.1.0-test22
+#include "ChildClothesTokens.h" // 1.2.1-test1 (roadmap 167)
 
 #include <cstddef>
 #include <cstdint>
@@ -164,6 +165,7 @@ namespace
         }
         else if (message->type == SKSEMessagingInterface::kMessage_DataLoaded) {
             Step("child Actors", &NPCB::ChildCombat::DataLoaded); // 1.0.1-test7 child Actors (route C); 1.0.2-test13: forms only, patches at kPostPostLoad
+            Step("clothes tokens", &NPCB::ChildClothesTokens::DataLoaded); // 1.2.1-test1 (roadmap 167): token handed to a child Actor -> its outfit
             Step("child looks", &NPCB::ChildLook::DataLoaded); // 1.1.0-test22 (item 136): the installed child mod's look
             Step("menu page", &NPCB::Prisma::Initialize);
             Step("looks", &NPCB::Appearance::DataLoaded);
@@ -209,7 +211,7 @@ namespace
     {
         SKSEPluginVersionData version{};
         version.dataVersion = SKSEPluginVersionData::kVersion;
-        version.pluginVersion = 0x01020000; // 1.2.0 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
+        version.pluginVersion = 0x01020010; // 1.2.1 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
         for (std::size_t i = 0; i < sizeof(pluginName); ++i) {
             version.name[i] = pluginName[i];
         }

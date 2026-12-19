@@ -335,6 +335,9 @@ namespace NPCB::Startup
             } else if (vm && action == 13) {
                 // 0.7.120: Settings > Prepare to uninstall (docs/PLAN-UNINSTALL-SAFETY.md); slot is unused.
                 sent = vm->DispatchStaticCall("NPCBMenuBridge", "PrepareUninstall", RE::MakeFunctionArguments(), callback);
+            } else if (vm && action == 14) {
+                // 1.2.1-test1 (roadmap 167): the Follower page's Reset Clothes button.
+                sent = vm->DispatchStaticCall("NPCBMenuBridge", "ResetChildClothes", RE::MakeFunctionArguments(std::move(slot)), callback);
             } else if (vm && action == 9) {
                 sent = vm->DispatchStaticCall("NPCBMenuBridge", "ReviveSlot", RE::MakeFunctionArguments(std::move(slot)), callback);
             } else if (vm && action == 8) {

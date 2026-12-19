@@ -279,7 +279,7 @@
     if (!raceGroup && keepFaceOffered(raceSlot, picked.key)) p('Vampire swap: ' + (row.name || 'the NPC') + ' can keep its own face and skin: tick Keep current face when asked.', 'hint');
     if (picked.child) {
       // 1.0.1-test7: a child race keeps the voice; marriage goes off and Lover drops to Ally. 1.1.0-test16: with a child's face.
-      p('Child race (Actor Builder\u2019s own): child-sized body. Marriage is turned off and Lover becomes Ally; ' + (raceGroup ? 'they' : 'it') + ' cannot be married while a child. Fights: see Child can fight on the Follower page.', 'hint');
+      p('Child race (Actor Builder\u2019s own): child-sized body. Marriage is turned off and Lover becomes Ally; ' + (raceGroup ? 'they' : 'it') + ' cannot be married while a child. Fights: see Child can fight on the Follower page; Reset Clothes is there too.', 'hint');
       p('Gets a plain child\u2019s face with that race\u2019s child hair, and keeps the voice (the Voice table then suggests a child voice). Picking an adult race later gives back the race and the face ' + (raceGroup ? 'each NPC' : 'the NPC') + ' had before. Not possible for your spouse or during a wedding. Save first; ' + (raceGroup ? 'each NPC' : 'the NPC') + ' must be alive and loaded nearby, outside combat or dialogue.', 'caution');
     } else p('Gets this race\u2019s plain starter face (skin, eyes, hair); class stats are recalculated for the new race. Save first; ' + (raceGroup ? 'each NPC' : 'the NPC') + ' must be alive and loaded nearby, outside combat or dialogue.', 'caution');
     warningsFirst(detail); // 0.7.88
@@ -1993,6 +1993,15 @@
       setTip(fight, 'On: this child fights and can be hurt in a fight. Off: it runs away from fights like other children (it can still be hurt).');
       fight.disabled = busy;
       fight.onclick = function () { if (send('childfight', followerSlot, row.childFight ? '0' : '1')) renderFollowerPage(); };
+    }
+    // 1.2.1-test1 (roadmap 167): Reset Clothes, next to Child can fight. Actor Builder's child outfit again, once; closes the menu.
+    var clothes = byId('fp-resetclothes');
+    clothes.hidden = !isChild;
+    if (isChild) {
+      setTip(clothes, 'Puts Actor Builder\u2019s Child\u2019s Clothes and shoes on this child again, in place of any outfit it has now (another mod\u2019s too). A Hearthfire clothes token it wore comes back into its inventory. Closes the menu to run.');
+      var clothesInfo = behaviourSources(row);
+      clothes.disabled = busy || !!(clothesInfo && clothesInfo.dead);
+      clothes.onclick = function () { send('resetclothes', followerSlot, ''); };
     }
     byId('fp-toggle-about').textContent = FOLLOWER_TOGGLES.map(function (t) { return t[1] + ' — ' + t[2]; }).join(' ');
     var notes = !group && saved[0] ? followerNotes(row, saved[0]) : [];
@@ -5015,7 +5024,7 @@
   var workingSince = 0, workingForced = false, workingText = '';
   var WORKING_TEXT = {'class': 'Changing the class', combatstyle: 'Changing the combat style', voice: 'Changing the voice', teachspell: 'Teaching spells',
     removespell: 'Removing spells', cleareffect: 'Ending active effects', personality: 'Changing the personality', survival: 'Saving survival', social: 'Saving follower settings',
-    follower: 'Passing the order on', childfight: 'Saving Child can fight', rename: 'Saving the new name', vampireface: 'Saving the vampire face', savepreset: 'Saving the preset',
+    follower: 'Passing the order on', childfight: 'Saving Child can fight', resetclothes: 'Resetting the clothes', rename: 'Saving the new name', vampireface: 'Saving the vampire face', savepreset: 'Saving the preset',
     deletepreset: 'Deleting the preset', renamepreset: 'Renaming the preset', capturenpc: 'Capturing the NPC'};
   function workingBusy() { return !!snapshot && (pending || !!runner); }
   function paintWorking() {

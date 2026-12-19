@@ -414,3 +414,27 @@ String Function ChangeChildRace(Int index, String people) Global
     controller.WaitWhileBusy()
     Return Notify(controller.ChangeMenuSlotChildRace(index, people))
 EndFunction
+; 1.2.1-test1 (roadmap 167): the Reset Clothes button (menu action 14, AI hook resetclothes): Actor Builder's child
+; outfit again, once.
+String Function ResetChildClothes(Int index) Global
+    NPCBPoolController controller = Game.GetFormFromFile(0xA00, "NPCBuilder.esp") as NPCBPoolController
+    If controller == None
+        Return "Actor Builder controller unavailable."
+    EndIf
+    controller.WaitWhileBusy()
+    Return Notify(controller.ResetChildClothes(index))
+EndFunction
+; 1.2.1-test1 (roadmap 167): the DLL's clothes-token watch (TESContainerChangedEvent) found a token handed to a child
+; Actor and its outfit. No message when nothing changed (a token the child no longer has, an adult, ...).
+String Function WearClothesToken(Int index, Form token, Form chosen) Global
+    NPCBPoolController controller = Game.GetFormFromFile(0xA00, "NPCBuilder.esp") as NPCBPoolController
+    If controller == None
+        Return "Actor Builder controller unavailable."
+    EndIf
+    controller.WaitWhileBusy()
+    String result = controller.WearClothesToken(index, token as MiscObject, chosen as Outfit)
+    If result != ""
+        Return Notify(result)
+    EndIf
+    Return result
+EndFunction

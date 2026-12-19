@@ -69,6 +69,17 @@ Bool LeftoverEssentialChecked
 Bool DefaultOutfitCleared
 ; 1.0.1-test7 (child Actors, route C): the race each slot had before it became one of Actor Builder's child races.
 Race[] ChildFromRace
+; 1.2.1-test1 (roadmap 167): the clothes token (Hearthfire / Prince and the Pauper) whose outfit each child wears now; it
+; goes back into the child's inventory when the outfit changes again. ChildClothesMoved: the once-per-save move of 1.2.0's
+; loose Child's Clothes to Actor Builder's child outfit ran.
+MiscObject[] TokenWorn
+Bool ChildClothesMoved
+; 1.2.1-test2 (2026-12-18): children wear Hearthfire's outfit 02 (Child's Clothes, green) with its token recorded,
+; so their clothes swap like any token's. ChildGreenMoved: the once-per-save move of test1's NPCB_ChildOutfit to it ran.
+Bool ChildGreenMoved
+; 1.2.1-test3: one outfit change per child at a time (test2: two tokens in one trade ran side by side). Not saved state
+; that matters: a lock left over by a save mid-change is cleared after 10 seconds of waiting.
+Bool[] ClothesBusy
 ; 0.3.55 (menu 0.7.92, S2 step 3, docs/PLAN-S2-OWN-STARTING-DATA.md): 0 = this save was set up before the Actors had
 ; their own starting faces (or not set up yet), 2 = S2 (set up with the new faces, or migrated). LegacyStartingData: the
 ; save started before S2 and its old faces were adopted as Actor Builder looks (NPCB_Legacy_NN), so the DLL keeps the old
@@ -1467,6 +1478,9 @@ String Function ResetMenuSlot(Int index)
         If raceOk && ChildFromRace.Length == 20
             ChildFromRace[index] = None ; 0.3.72: an adult again, nothing to go back to
         EndIf
+        If raceOk && wasChild
+            TakeChildOutfit(index, npc) ; 1.2.1-test1 (roadmap 167): as child -> adult (token back, child outfit off)
+        EndIf
         If raceOk
             NPCBAppearance.RestoreSkinTone(npc, original)
         EndIf
@@ -1498,6 +1512,8 @@ String Function ResetMenuSlot(Int index)
     EndIf
     AppearanceRestoring[index] = False
     ShareLook(index) ; 0.3.53
+    ; 1.2.1-test1 (roadmap 167, hub 2026-12-18): Reset always gives a clothes token back and forgets it, child or not.
+    ReturnClothesToken(index, npc)
     ; 4. Name back to the base record's name.
     String baseName = base.GetName()
     Bool nameOk = True
@@ -2024,6 +2040,14 @@ String Function RestoreMenuSlotBehaviour()
         outfits = " Default outfit removed from " + ClearDefaultOutfits() + " NPC(s)."
         DefaultOutfitCleared = True
     EndIf
+    If !ChildClothesMoved
+        outfits += MoveChildClothes()
+        ChildClothesMoved = True
+    EndIf
+    If !ChildGreenMoved
+        outfits += MoveToGreenOutfit()
+        ChildGreenMoved = True
+    EndIf
     Return "Behaviour: essential/protected aliases in place for " + good + " of 20 NPC(s)." + migrated + leftover + outfits + ClearChildMarriage()
 EndFunction
 
@@ -2149,7 +2173,7 @@ String[] Function GetMenuRosterCore()
         core[i + 40] = GetMenuSlotBehaviour(i)
         i += 1
     EndWhile
-    core[60] = "0.3.74" ; 0.3.74 test20: "is now an Imperial Child" spelled right; 0.3.73 test19 (menu 1.1.0): child voices (item 130: a child voice counts as a child for marriage and Lover; refused as NPCBAppearance.ChildVoiceRefusal says), races read "Nord Child"; 0.3.72 test16 (menu 1.1.0): a child Actor gets its race's child head, its own adult face comes back; 0.3.71 test15 (menu 1.1.0): actions wait for a running record, Prepare to uninstall checks; 0.3.70 test9: child Actors get and wear Child's Clothes (race change, Revive, every load; item 114); 0.3.69 test8: worn clothes back on after a child race change and Revive; child -> adult rebuilds the face (item 112); 0.3.68 child Actors (route C, test7); 0.3.68 slow Move to Player fix (followers stop the placement wait); 1.0.1: Deploy / Move to Player allowed in combat (item 103); 0.3.66 Note() through the DLL; 0.3.67 no default outfit (item 75)
+    core[60] = "0.3.77" ; 0.3.77 1.2.1-test3: token clothes worn after the trade window closes (DLL), every part equipped, body checked by the DLL then 3D rebuilt or disable/enable, one outfit change per child at a time; 0.3.76 1.2.1-test2: token clothes put on at once (test1 C3), children wear the green token outfit (token recorded), test1 saves moved; 0.3.75 1.2.1-test1 (roadmap 167): children's clothes are an outfit given once (no load / Revive re-dressing), Reset Clothes, clothes tokens, 1.2.0 saves moved; 0.3.74 test20: "is now an Imperial Child" spelled right; 0.3.73 test19 (menu 1.1.0): child voices (item 130: a child voice counts as a child for marriage and Lover; refused as NPCBAppearance.ChildVoiceRefusal says), races read "Nord Child"; 0.3.72 test16 (menu 1.1.0): a child Actor gets its race's child head, its own adult face comes back; 0.3.71 test15 (menu 1.1.0): actions wait for a running record, Prepare to uninstall checks; 0.3.70 test9: child Actors get and wear Child's Clothes (race change, Revive, every load; item 114); 0.3.69 test8: worn clothes back on after a child race change and Revive; child -> adult rebuilds the face (item 112); 0.3.68 child Actors (route C, test7); 0.3.68 slow Move to Player fix (followers stop the placement wait); 1.0.1: Deploy / Move to Player allowed in combat (item 103); 0.3.66 Note() through the DLL; 0.3.67 no default outfit (item 75)
     Return core
 EndFunction
 
@@ -2351,7 +2375,9 @@ String Function ReviveMenuSlot(Int index)
         Return "Skyrim did not revive " + npc.GetDisplayName() + "."
     EndIf
     WearAgain(npc, ChildPieces(npc, worn))
-    String dressed = DressChild(npc) ; 0.3.72: at once, before anything slower
+    ; 1.2.1-test1 (roadmap 167): no new Child's Clothes. The outfit the base has (Actor Builder's, a token's, another
+    ; mod's) is what the engine gives back; OutfitBackAfterRevive only helps it once if nothing came back.
+    String dressed = OutfitBackAfterRevive(npc)
     Bool protectionOk = ApplyProtection(index)
     Bool personalityOk = True
     If EnsureBehaviourStorage() && PersonalityChoice[index] >= 10000
@@ -2368,11 +2394,6 @@ String Function ReviveMenuSlot(Int index)
     EndIf
     If !statsOk
         report += " Class stats could NOT be reapplied."
-    EndIf
-    ; 0.3.70 (item 114, user test8 D3): Resurrect empties the inventory, so a child gets new Child's Clothes and wears them.
-    String dressedAgain = DressChild(npc)
-    If dressed == ""
-        dressed = dressedAgain
     EndIf
     Return report + dressed
 EndFunction
@@ -3602,7 +3623,7 @@ String Function ClearChildMarriage()
     Int i = 0
     While i < 20
         If Slots[i] != None && IsScabChildRace(Slots[i].GetRace())
-            String note = ChildMarriageOff(i) + DressChild(Slots[i]) ; 0.3.70 (item 114): never a bare child after a load
+            String note = ChildMarriageOff(i) ; 1.2.1-test1 (roadmap 167): no re-dressing at a load any more
             If note != ""
                 fixed += " slot " + (i + 1) + ":" + note + ";"
                 Debug.Trace("[NPCBuilder Child] load pass slot=" + (i + 1) + note)
@@ -3697,6 +3718,7 @@ String Function ChangeMenuSlotChildRace(Int index, String people)
             keepNote = ChildKeepAdultFace(index, npc, current)
         EndIf
     EndIf
+    Bool becomesChild = !IsScabChildRace(current) ; 1.2.1-test1: "the first time it turns into a kid"
     Busy = True
     AppearanceRestoring[index] = True ; 0.3.72: the DLL restores no look while this runs
     ShareLook(index)
@@ -3715,8 +3737,7 @@ String Function ChangeMenuSlotChildRace(Int index, String people)
     EndIf
     String report = ""
     If npc.GetRace() != desired
-        WearAgain(npc, worn)
-        DressChild(npc)
+        WearAgain(npc, worn) ; 1.2.1-test1: nothing new is put on (roadmap 167)
         AppearanceRestoring[index] = False
         ShareLook(index)
         Busy = False
@@ -3728,6 +3749,8 @@ String Function ChangeMenuSlotChildRace(Int index, String people)
         ; 0.3.69 (item 112, user test7 H3): after a save and relaunch the head the child had is gone, and SetRace alone
         ; left the adult with a black face. Rebuild the head with Actor Builder's look for this race (like a race change).
         ShareLook(index) ; 0.3.72: the DLL hears the adult look again
+        ; 1.2.1-test1 (roadmap 167): a token's clothes come back as the token; the child outfit (ours or a token's) comes off.
+        TakeChildOutfit(index, npc)
         report += ChildLeftFace(index, npc, desired)
     Else
         ; 0.3.72: dressed first (SetRace took the clothes off), then the child's head.
@@ -3748,8 +3771,11 @@ String Function ChangeMenuSlotChildRace(Int index, String people)
         EndIf
     EndIf
     WearAgain(npc, worn)
-    ; 0.3.70 (item 114): a new child gets Child's Clothes and wears them unless it already wears clothes made for children.
-    report += DressChild(npc)
+    ; 1.2.1-test1 (roadmap 167, 2026-12-17): an adult that becomes a child gets Actor Builder's child outfit ONCE
+    ; (Child's Clothes + Children's Shoes). Child to child gives nothing new: it keeps what it wore, undergarments too.
+    If people != "" && becomesChild
+        report += GiveChildOutfit(index, npc)
+    EndIf
     ; 0.3.72: RaceMenu's face load may change the voice like SetRace can.
     If voiceBefore != None && npc.GetActorBase().GetVoiceType() != voiceBefore
         npc.GetActorBase().SetVoiceType(voiceBefore)
@@ -3883,31 +3909,305 @@ Form[] Function WornNow(Actor npc)
     Return worn
 EndFunction
 
-; 0.3.70 (item 114, user test8 D3): a child Actor that wears nothing made for children on its body (nothing, or adult
-; clothing that shows nothing on a child's body) gets Child's Clothes (Skyrim.esm 000467BF) put in its inventory when it
-; has none, and wears them. Returns "" or a note for the report.
-String Function DressChild(Actor npc)
+; ---- 1.2.1-test1 (roadmap 167, 2026-12-17) ----
+; Children are dressed the way the game dresses its own children: through an Outfit. Actor Builder sets its child outfit
+; ONCE (adult -> child, or the Reset Clothes button) and never watches it after that: another mod's SetOutfit (Simple
+; Outfit System), a clothes token or the player's choice of undergarments stays. 1.0.1-1.2.0's DressChild (AddItem +
+; EquipItem at every race change, Revive and load, plus the DLL's 3-second DressCheck) is gone.
+
+Outfit Function ChildOutfit()
+    Return Game.GetFormFromFile(0x1533, "NPCBuilder.esp") as Outfit ; NPCB_ChildOutfit: Child's Clothes 0467BF + Children's Shoes 0E80A8
+EndFunction
+
+Outfit Function EmptyOutfit()
+    Return Game.GetFormFromFile(0x1500, "NPCBuilder.esp") as Outfit ; NPCB_EmptyOutfit (item 75)
+EndFunction
+
+Bool Function EnsureTokenStorage()
+    If TokenWorn.Length != 20
+        TokenWorn = new MiscObject[20]
+    EndIf
+    Return TokenWorn.Length == 20
+EndFunction
+
+; 1.2.1-test2: the child outfit is Hearthfire's ChildOutfit02 (Skyrim.esm 0958AC: Child's Clothes 0467BF + Children's
+; Shoes 0E80A8), the outfit of the "Boy's/Girl's Outfit, Green" token, so a child's own clothes are a token like any
+; other. NPCB_ChildOutfit (0x1533, same two items) is only the fallback if that record cannot be found.
+Outfit Function DefaultChildOutfit()
+    Outfit green = Game.GetFormFromFile(0x000958AC, "Skyrim.esm") as Outfit
+    If green != None
+        Return green
+    EndIf
+    Return ChildOutfit()
+EndFunction
+
+; The green token for this child's sex (HearthFires.esm: boy 00C743, girl 00D81F), or None.
+MiscObject Function GreenToken(Actor npc)
+    If npc != None && npc.GetActorBase().GetSex() == 1
+        Return Game.GetFormFromFile(0x0000D81F, "HearthFires.esm") as MiscObject
+    EndIf
+    Return Game.GetFormFromFile(0x0000C743, "HearthFires.esm") as MiscObject
+EndFunction
+
+Bool Function IsGreenToken(MiscObject token)
+    Return token != None && (token == Game.GetFormFromFile(0x0000C743, "HearthFires.esm") || token == Game.GetFormFromFile(0x0000D81F, "HearthFires.esm"))
+EndFunction
+
+; 1.2.1-test2 (test1 C3, 2026-12-18: an invisible body after a token until the next load): SetOutfit alone did not
+; show the new clothes. Like Hearthfire's EquipNewClothes, every item of the new outfit the child carries and does not
+; wear yet is put on (no equip lock, so Simple Outfit System can still change it); if the body is still empty, its 3D is
+; built again once. The wait also lets a trade window close first (Utility.Wait does not count menu time).
+Function WearOutfitNow(Int index, Actor npc, Outfit chosen)
+    If npc == None || chosen == None
+        Return
+    EndIf
+    Utility.Wait(0.25)
+    ; 1.2.1-test3 (test2 C5; DevBench 2026-12-18: the clothes WERE equipped, the body was just not drawn): the missing
+    ; piece is a 3D rebuild after the outfit change. Parts not worn yet are still put on (another mod may have taken
+    ; them off), then the 3D is always built again, then the DLL looks at the body; still not drawn: disable / enable,
+    ; which a test proved shows the clothes (test1 C3). Every step writes a line.
+    Int i = 0
+    Int parts = chosen.GetNumParts()
+    String equipped = ""
+    While i < parts
+        Armor piece = chosen.GetNthPart(i) as Armor
+        If piece != None && npc.GetItemCount(piece) > 0 && !npc.IsEquipped(piece)
+            npc.EquipItem(piece, False, True)
+            equipped += " " + piece.GetName()
+        EndIf
+        i += 1
+    EndWhile
+    If equipped == ""
+        equipped = " nothing (all parts already worn)"
+    EndIf
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + ": outfit " + chosen + " set; equipped:" + equipped)
+    Int seen = NPCBAppearance.ChildBodyDrawn(npc, "slot " + (index + 1) + " before the 3D rebuild")
+    npc.QueueNiNodeUpdate()
+    Utility.Wait(1.0)
+    seen = NPCBAppearance.ChildBodyDrawn(npc, "slot " + (index + 1) + " after the 3D rebuild")
+    If seen >= 2
+        npc.Disable()
+        npc.Enable()
+        Utility.Wait(1.0)
+        seen = NPCBAppearance.ChildBodyDrawn(npc, "slot " + (index + 1) + " after disable / enable")
+    EndIf
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + ": body check " + seen + " (0 no 3D, 1 drawn, 2 worn not drawn, 3 nothing worn)")
+EndFunction
+
+; 1.2.1-test3: waits for the slot's running outfit change (at most 10 seconds), then takes the slot.
+Function TakeClothesLock(Int index)
+    If ClothesBusy.Length != 20
+        ClothesBusy = new Bool[20]
+    EndIf
+    Int waited = 0
+    While ClothesBusy[index] && waited < 100
+        Utility.Wait(0.1)
+        waited += 1
+    EndWhile
+    If waited >= 100
+        Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + ": outfit lock was stuck for 10 s; taken anyway")
+    EndIf
+    ClothesBusy[index] = True
+EndFunction
+
+Function DropClothesLock(Int index)
+    If ClothesBusy.Length == 20
+        ClothesBusy[index] = False
+    EndIf
+EndFunction
+
+; Adult -> child, Reset Clothes and the save move: the green outfit, put on, with its token recorded as worn (the token
+; itself is not given: it comes back when another token is handed over, or when the child grows up / is Reset).
+String Function GiveChildOutfit(Int index, Actor npc)
+    Outfit kids = DefaultChildOutfit()
+    If npc == None || kids == None || npc.IsDead()
+        Return ""
+    EndIf
+    npc.SetOutfit(kids)
+    WearOutfitNow(index, npc, kids)
+    If EnsureTokenStorage() && index >= 0 && index < 20
+        TokenWorn[index] = GreenToken(npc)
+    EndIf
+    Debug.Trace("[NPCBuilder Child] " + npc.GetDisplayName() + ": child outfit given (once), green token recorded")
+    Return " Child's Clothes and shoes given."
+EndFunction
+
+; Child -> adult, and Reset: a token's clothes come back as the token, Actor Builder's or a token's outfit comes off (an
+; outfit another mod set is left alone), and loose Child's Clothes from 1.0.1-1.2.0 go (non-playable: never seen).
+Function TakeChildOutfit(Int index, Actor npc)
+    If npc == None
+        Return
+    EndIf
+    Bool tokenOutfit = EnsureTokenStorage() && TokenWorn[index] != None
+    ReturnClothesToken(index, npc)
+    Outfit empty = EmptyOutfit()
+    Outfit now = npc.GetActorBase().GetOutfit(False)
+    If empty != None && now != empty && (tokenOutfit || now == ChildOutfit() || now == DefaultChildOutfit())
+        npc.SetOutfit(empty)
+    EndIf
+    Armor clothes = Game.GetFormFromFile(0x000467BF, "Skyrim.esm") as Armor
+    Int loose = npc.GetItemCount(clothes)
+    If loose > 0
+        npc.RemoveItem(clothes, loose, True)
+    EndIf
+EndFunction
+
+; Hearthfire puts the old clothes' token in the adopted child's chest; Actor Builder's children have none, so it goes back
+; into the child's own inventory, where the player can trade it back. Only a token Actor Builder took comes back.
+Function ReturnClothesToken(Int index, Actor npc)
+    If npc != None && EnsureTokenStorage() && TokenWorn[index] != None
+        npc.AddItem(TokenWorn[index], 1, True) ; no source container: the DLL's token watch ignores it
+        Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + ": clothes token " + TokenWorn[index].GetName() + " given back")
+    EndIf
+    If TokenWorn.Length == 20
+        TokenWorn[index] = None
+    EndIf
+EndFunction
+
+; The DLL saw a clothes token (keyword BYOHAdoptionClothesKeyword) handed to one of Actor Builder's children and found its
+; outfit (Hearthfire 01-05, Prince and the Pauper 06-09). Like Hearthfire's EquipNewClothes, without adoption, with the
+; normal outfit (Hearthfire sets the sleep outfit) and no equip lock. The token is used up, as in Hearthfire.
+String Function WearClothesToken(Int index, MiscObject token, Outfit chosen)
+    If index < 0 || index >= 20 || Slots.Length != 20 || token == None || chosen == None
+        Return ""
+    EndIf
+    Actor npc = Slots[index]
     If npc == None || npc.IsDead() || !IsScabChildRace(npc.GetRace())
         Return ""
     EndIf
-    Armor clothes = Game.GetFormFromFile(0x000467BF, "Skyrim.esm") as Armor
-    If clothes == None
+    TakeClothesLock(index) ; 1.2.1-test3
+    If npc.GetItemCount(token) < 1
+        DropClothesLock(index)
         Return ""
     EndIf
-    Form body = npc.GetWornForm(0x00000004)
-    If body != None && FitsChild(body)
-        Return ""
-    EndIf
-    If npc.GetItemCount(clothes) < 1
-        npc.AddItem(clothes, 1, True)
-    EndIf
-    npc.EquipItem(clothes, False, True)
-    Debug.Trace("[NPCBuilder Child] " + npc.GetDisplayName() + ": Child's Clothes put on (body slot had " + body + ")")
-    Return " Child's Clothes put on."
+    Debug.Trace("[NPCBuilder Child] slot=" + (index + 1) + ": clothes token " + token.GetName() + " -> outfit " + chosen)
+    ReturnClothesToken(index, npc)
+    npc.SetOutfit(chosen)
+    npc.RemoveItem(token, 1, True)
+    TokenWorn[index] = token
+    WearOutfitNow(index, npc, chosen)
+    DropClothesLock(index)
+    Return npc.GetDisplayName() + " puts on the new clothes."
 EndFunction
 
-; 0.3.72: right after SetRace took the clothes off: the child's clothes it wore before (child to child) back on at once, else
-; Child's Clothes. Returns DressChild's note.
+; The "Reset Clothes" button (menu, Follower page next to Child can fight; AI hook too): Actor Builder's child outfit
+; again, once, equipped. Replaces any outfit; a token outfit's token comes back first.
+String Function ResetChildClothes(Int index)
+    If index < 0 || index >= 20 || Slots.Length != 20 || Slots[index] == None
+        Return "Invalid NPC slot. No clothes changed."
+    EndIf
+    Actor npc = Slots[index]
+    If !IsScabChildRace(npc.GetRace())
+        Return "Only a child Actor can reset its clothes. No clothes changed."
+    EndIf
+    If npc.IsDead()
+        Return npc.GetDisplayName() + " is dead. No clothes changed."
+    EndIf
+    Outfit empty = EmptyOutfit()
+    If empty == None || DefaultChildOutfit() == None
+        Return "Actor Builder's outfits are missing. No clothes changed."
+    EndIf
+    ; 1.2.1-test2: the green token it already wears is not given back (no free token from every Reset Clothes).
+    If EnsureTokenStorage() && IsGreenToken(TokenWorn[index])
+        TokenWorn[index] = None
+    EndIf
+    TakeClothesLock(index) ; 1.2.1-test3
+    ReturnClothesToken(index, npc)
+    npc.SetOutfit(empty) ; so the next SetOutfit adds the items again even when the outfit was ours already
+    String note = GiveChildOutfit(index, npc) ; puts them on (WearOutfitNow)
+    DropClothesLock(index)
+    Return npc.GetDisplayName() + ":" + note
+EndFunction
+
+; Revive: the engine gives back the base's outfit with the reset inventory. Only if a child came back with nothing on its
+; body, its outfit is set again once (off and on, so the engine adds its items).
+String Function OutfitBackAfterRevive(Actor npc)
+    If npc == None || !IsScabChildRace(npc.GetRace()) || npc.GetWornForm(0x00000004) != None
+        Return ""
+    EndIf
+    Outfit now = npc.GetActorBase().GetOutfit(False)
+    Outfit empty = EmptyOutfit()
+    If now == None || empty == None || now == empty
+        Return ""
+    EndIf
+    npc.SetOutfit(empty)
+    npc.SetOutfit(now)
+    WearOutfitNow(Slots.Find(npc), npc, now) ; 1.2.1-test3: with the body check
+    Debug.Trace("[NPCBuilder Child] " + npc.GetDisplayName() + ": outfit set again after Revive (nothing came back on the body)")
+    Return " Its outfit put back on."
+EndFunction
+
+; Once per save (1.2.0 -> 1.2.1): 1.0.1-1.2.0 gave children loose Child's Clothes (non-playable, AddItem). A child with
+; Actor Builder's empty outfit wearing those (or nothing) gets the child outfit instead; an Actor with the empty outfit
+; loses the loose copies. An Actor with another mod's outfit is left as it is.
+String Function MoveChildClothes()
+    If Slots.Length != 20
+        Return ""
+    EndIf
+    Armor clothes = Game.GetFormFromFile(0x000467BF, "Skyrim.esm") as Armor
+    Outfit empty = EmptyOutfit()
+    If clothes == None || empty == None || DefaultChildOutfit() == None
+        Return ""
+    EndIf
+    Int moved = 0
+    Int i = 0
+    While i < 20
+        Actor npc = Slots[i]
+        If npc != None
+            Bool child = IsScabChildRace(npc.GetRace())
+            Form body = npc.GetWornForm(0x00000004)
+            Bool ours = npc.GetActorBase().GetOutfit(False) == empty
+            ; Only with the empty outfit are all copies loose ones (GetItemCount also counts an outfit's own items).
+            Int loose = 0
+            If ours
+                loose = npc.GetItemCount(clothes)
+            EndIf
+            If loose > 0
+                npc.RemoveItem(clothes, loose, True)
+            EndIf
+            If child && ours && !npc.IsDead() && (body == None || body == clothes)
+                GiveChildOutfit(i, npc)
+                moved += 1
+            EndIf
+            If loose > 0 || (child && ours)
+                Debug.Trace("[NPCBuilder Child] 1.2.1 move slot=" + (i + 1) + "; child=" + child + "; loose=" + loose + "; outfit given=" + (child && ours && (body == None || body == clothes)))
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    If moved == 0
+        Return ""
+    EndIf
+    Return " Child's Clothes moved to the child outfit on " + moved + " child Actor(s)."
+EndFunction
+
+; 1.2.1-test2, once per save: a child still on test1's NPCB_ChildOutfit gets the green outfit (the same two items) and
+; its token recorded. Children in a token's outfit, another mod's outfit or none are left alone.
+String Function MoveToGreenOutfit()
+    Outfit old = ChildOutfit()
+    Outfit green = DefaultChildOutfit()
+    If Slots.Length != 20 || old == None || green == None || old == green
+        Return ""
+    EndIf
+    Int moved = 0
+    Int i = 0
+    While i < 20
+        Actor npc = Slots[i]
+        If npc != None && !npc.IsDead() && IsScabChildRace(npc.GetRace()) && npc.GetActorBase().GetOutfit(False) == old
+            GiveChildOutfit(i, npc)
+            moved += 1
+            Debug.Trace("[NPCBuilder Child] 1.2.1-test2 move slot=" + (i + 1) + ": NPCB_ChildOutfit -> green outfit + token")
+        EndIf
+        i += 1
+    EndWhile
+    If moved == 0
+        Return ""
+    EndIf
+    Return " Child clothes moved to the green token outfit on " + moved + " child Actor(s)."
+EndFunction
+
+; 0.3.72: right after SetRace took the clothes off (child to child): the child's body clothes it wore before back on at
+; once. 1.2.1-test1: nothing new is given; a child that wore nothing on its body stays that way.
 String Function ChildDressNow(Actor npc, Form[] worn)
     Int k = 0
     While k < worn.Length
@@ -3917,7 +4217,7 @@ String Function ChildDressNow(Actor npc, Form[] worn)
         EndIf
         k += 1
     EndWhile
-    Return DressChild(npc)
+    Return ""
 EndFunction
 
 ; 0.3.72: what of `worn` may go back on a child: everything except body clothing without a child's model (putting that on

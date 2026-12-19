@@ -125,8 +125,14 @@ int main()
         check(Actions::Confirm("wait"));
         const auto routed = Actions::TakeOnClose();
         check(routed && routed->slot == 0 && routed->action == 12 && routed->newName == "wait");
-        Actions::Select(0, 14, "NPC");
-        check(!Actions::Selected()); // no action 14
+        Actions::Select(0, 15, "NPC");
+        check(!Actions::Selected()); // no action 15
+        // 1.2.1-test1 (roadmap 167): action 14 = Reset Clothes (no text).
+        Actions::Select(3, 14, "NPC");
+        check(!Actions::Confirm("x") && Actions::Selected().has_value());
+        check(Actions::Confirm(""));
+        const auto clothes = Actions::TakeOnClose();
+        check(clothes && clothes->slot == 3 && clothes->action == 14 && clothes->newName.empty());
         // 0.7.120: action 13 = Prepare to uninstall (no text).
         Actions::Select(0, 13, "Actor Builder");
         check(!Actions::Confirm("x") && Actions::Selected().has_value());
@@ -334,6 +340,8 @@ int main()
             check(Parse("1|2|survival|17|3").has_value() && !Parse("1|2|survival|20|3") && !Parse("1|2|personality|-1|A1"));
             check(!Parse("1|2|behaviour|17|P3A2C3M0S2"));
             check(Parse("1|2|revive|0|").has_value() && !Parse("1|2|revive|0|x") && !Parse("1|2|revive|20|"));
+            // 1.2.1-test1 (roadmap 167): Reset Clothes, a slot and no text, like revive.
+            check(Parse("1|2|resetclothes|19|").has_value() && !Parse("1|2|resetclothes|0|x") && !Parse("1|2|resetclothes|20|") && !Parse("1|2|resetclothes|-1|"));
             char field = 0;
             int value = -1;
             check(Behaviour::ParsePersonality("A3", field, value) && field == 'A' && value == 3);
@@ -556,7 +564,7 @@ int main()
                 !SpellCatalog::ParseExclusion("|0x12", plugin, local) && !SpellCatalog::ParseExclusion("Mod.esp|zz", plugin, local) &&
                 !SpellCatalog::ParseExclusion("Mod.esp|", plugin, local));
         }
-        Actions::Select(3, 14, "NPC"); // 0.7.41: action 10 (load preset) exists; 0.7.88: 12 (follower router); 0.7.120: 13 (Prepare to uninstall); 14 does not (11 was removed in 0.7.94)
+        Actions::Select(3, 15, "NPC"); // 0.7.41: action 10 (load preset) exists; 0.7.88: 12 (follower router); 0.7.120: 13 (Prepare to uninstall); 1.2.1-test1: 14 (Reset Clothes); 15 does not (11 was removed in 0.7.94)
         check(!Actions::Selected());
         Actions::Select(3, 10, "NPC");
         check(Actions::Selected().has_value() && !Actions::Confirm("../x") && !Actions::Confirm(""));

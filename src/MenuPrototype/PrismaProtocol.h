@@ -44,7 +44,7 @@ namespace NPCB::Prisma::Protocol
             command.verb != "rename" && command.verb != "race" && command.verb != "reset" &&
             command.verb != "voice" && command.verb != "social" && command.verb != "combatstyle" && command.verb != "class" &&
             command.verb != "teachspell" && command.verb != "removespell" && command.verb != "spellcosts" &&
-            command.verb != "personality" && command.verb != "survival" && command.verb != "revive" && command.verb != "classinfo" && command.verb != "styleinfo" && command.verb != "groupaction" &&
+            command.verb != "personality" && command.verb != "survival" && command.verb != "revive" && command.verb != "resetclothes" && command.verb != "classinfo" && command.verb != "styleinfo" && command.verb != "groupaction" &&
             command.verb != "notifications" && command.verb != "presets" && command.verb != "savepreset" &&
             command.verb != "deletepreset" && command.verb != "loadpreset" &&
             command.verb != "copyinfo" && command.verb != "capturenpc" && command.verb != "renamepreset" &&
@@ -54,7 +54,7 @@ namespace NPCB::Prisma::Protocol
         if (command.verb == "deploy" || command.verb == "recall" || command.verb == "rename" || command.verb == "race" ||
             command.verb == "reset" || command.verb == "voice" || command.verb == "social" || command.verb == "combatstyle" || command.verb == "class" ||
             command.verb == "teachspell" || command.verb == "removespell" || command.verb == "spellcosts" ||
-            command.verb == "personality" || command.verb == "survival" || command.verb == "revive" || command.verb == "classinfo" || command.verb == "styleinfo" || command.verb == "raceinfo" || command.verb == "perksinfo" || command.verb == "voiceinfo" || command.verb == "voiceplay" ||
+            command.verb == "personality" || command.verb == "survival" || command.verb == "revive" || command.verb == "resetclothes" || command.verb == "classinfo" || command.verb == "styleinfo" || command.verb == "raceinfo" || command.verb == "perksinfo" || command.verb == "voiceinfo" || command.verb == "voiceplay" ||
             command.verb == "savepreset" || command.verb == "loadpreset" || command.verb == "follower" || command.verb == "vampireface" || command.verb == "childfight" ||
             command.verb == "cleareffect") {
             if (command.slot < 0 || command.slot >= 20) { return {}; }

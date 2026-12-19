@@ -21,6 +21,7 @@ If you're a user of SkyrimNet (other AI mods as well perhaps, I haven't tested t
    - The SKSE Menu is bare bones; use for changing hotkey or bug reporting if the main menu doesn't work. An Emergency menu.
 - **Race:** change an Actor's race. Vampires available, with option to remove the ugly Dawnguard vampire face.
 - **Child Actors:** turn an Actor into a Nord, Imperial, Redguard or Breton child, with a child's size, face, hair and clothes. Make it an adult again and it gets its own race and face back. Children can follow you, and you choose whether they fight or run away.
+   - **Children's clothes:** children wear Child's Clothes and shoes. Dress them like adopted children: trade them an outfit such as "Girl's Outfit, Green" (merchants sell these with Hearthfire, and Prince and The Pauper SE adds more). No adoption needed. "Reset Clothes" on the Follower tab puts the standard clothes back and returns the outfit they wore. Outfit mods such as Simple Outfit System work on them too.
 - **Presets:** save an Actor as a preset, or capture another NPC you are looking at (Copy NPC), and load it onto an Actor. Loading copies the name, race, voice, class, combat style, spells and settings; not the face and not the outfit.
 - **Name, voice, class, combat style and spells:** each voice has a short sample to listen to. An Actor's level follows yours; its health, magicka, stamina and skills grow with that level by its class.
 - **NPC spells and powers:** next to the spell tomes there are two more lists, with the spells and powers that NPCs in your load order use. Teach a spell for the left hand, the right hand or both, and filter the lists by hand. Spells and powers from other mods show up too, even ones made for NPCs only.
@@ -47,6 +48,7 @@ A lot more is planned, and you can make requests.
 - An Actor's inventory is not kept through Revive or Reset.
 - No werewolf or Vampire Lord forms for Actors.
 - Child Actors: no elf, orc, beast or vampire children, and presets can't be loaded onto a child yet.
+- Adult clothes and armour are invisible on a child (the game has no child version of them). Group edit has no "Reset Clothes" or fight switch yet.
 - No shouts yet.
 - The NPC spells and Powers lists only hold what an NPC or a race in your load order already has. Spells and powers made just for the player are not in there.
    - An Actor needs the skill and the magicka for a spell. Some NPC spells belong to a boss and cost more than an ordinary Actor has; the menu shows what a spell needs and costs.
@@ -89,6 +91,7 @@ Which spell or power did you want to give an Actor, but couldn't find in the lis
 - **powerofthree's Tweaks** - Works with "Cast Added Spells on Load" switched on or off (both tested).
    - I disabled the setting because it caused crashes in my game. I found no significant reason to keep it turned on, but the Lorerim mod pack author says not to touch it.
 - **Mods that change Skyrim's children** (RS Children Overhaul, Simple Children) - Actor Builder's child Actors take that mod's look: head, hair and skin. Without such a mod they have the game's own child look. Nothing from those mods is included.
+- **Prince and The Pauper SE** - Recommended for more children's clothes. Its outfits work on Actor Builder's children without adopting them. Tested with 4.1.
 - **OStim and SexLab** - While either is installed, child voices can only be given to child Actors, not to adults. There is no setting to change that.
 - **Two plugins:** NPCBuilder.esp and NPCBBackstageCell.esp. Both need only Skyrim.esm. They are full plugins (not ESL flagged) and use two load order slots.
 - **Lorerim** - I primarily play in Lorerim, so this has been tested and made compatible with Lorerim for my own use.
@@ -174,6 +177,7 @@ The source keeps its first working name in places (NPC Builder, `NPCB`), for exa
 settings folder, so that saves and settings carry over.
 
 ## Changelog
+- **1.2.1:** children's clothes: outfits from Hearthfire and Prince and the Pauper work on child Actors without adoption, a "Reset Clothes" button, and outfit mods no longer lose a child's clothes.
 - **1.2.0:** NPC spells and powers, an Active effects page and a filter by hand. Fixes: faces that turned black after a change of place, the hotkey when Prisma UI is missing, "Create bug report" pressed twice, interrupted group actions, and preset folders you renamed yourself.
 - **1.1.0:** child Actors (Nord, Imperial, Redguard, Breton), child voices, and a menu that works at the mouse. Deploy and Move to player work during combat. Fixes: the SkyrimNet backstage filters load, no more floating Actors after a load, deleting a preset right after renaming it, and the first action after closing the menu.
 - **1.0.2:** fixes a crash before the main menu. It happened when a RaceMenu preset, or a file directly in the Data folder, had a name with letters from another alphabet or a symbol like a star.
@@ -204,6 +208,6 @@ DirectXTK (MIT), the Prisma UI API header (its own licence), the SKSE Menu Frame
 - The spdlog, rapidcsv and DirectXTK authors (full notices ship next to the DLL).
 
 ## User appreciation
-- Aetheriumdovakiin - suggested child Actors (1.1.0)
+- Aetheriumdovakiin - suggested child Actors (1.1.0) and reported that children couldn't change clothes (1.2.1)
 - trebot - reported a crash before the main menu (1.0.2)
 - tuurnbuckle - confirmed it works with CHIM
