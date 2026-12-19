@@ -1,6 +1,7 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 #include "Spells.h"
+#include "SpellRemoval.h" // 1.2.2 (roadmap 175)
 #include "VampireExtras.h"
 #include "SpellCatalog.h"
 #include "PrismaProtocol.h"
@@ -190,6 +191,15 @@ namespace NPCB::Spells
             return false;
         }
 
+        // 1.2.2 (roadmap 175): the one rule for "Actor Builder taught this" (SpellRemoval.h): added at runtime and in a
+        // catalog, or a catalog cloak's part. Reset, Unlearn all, Remove and the Known spells list all use it.
+        bool Taught(RE::Actor* actor, const RE::SpellItem* spell)
+        {
+            if (!actor || !spell) { return false; }
+            const auto id = spell->GetFormID();
+            return SpellRemoval::Removable(Added(actor, spell), InAnyCatalog(id), cloakParts.contains(id));
+        }
+
         // Spells NPCB is allowed to take away again on Reset: added to this reference, in the catalog.
         std::vector<RE::SpellItem*> CatalogSpellsKnown(RE::StaticFunctionTag*, RE::Actor* actor)
         {
@@ -198,7 +208,7 @@ namespace NPCB::Spells
             for (int slot = 0; slot < 20 && actor; ++slot) { npcb = npcb || SlotActor(slot) == actor; }
             if (!npcb) { return result; }
             for (auto* spell : actor->GetActorRuntimeData().addedSpells) {
-                if (spell && (InAnyCatalog(spell->GetFormID()) || cloakParts.contains(spell->GetFormID()))) { result.push_back(spell); } // 1.1.0-test27: NPC spells and powers too
+                if (spell && Taught(actor, spell)) { result.push_back(spell); } // 1.1.0-test27: NPC spells and powers too
             }
             return result;
         }
@@ -724,14 +734,14 @@ namespace NPCB::Spells
         std::unordered_set<RE::FormID> seen;
         auto add = [&](RE::SpellItem* spell, bool removable) {
             if (!spell) { return; }
-            // 1.1.0-test27: powers too. One from the record or the race without a name or a visible effect is another mod's
-            // switch, not something to show.
+            // 1.1.0-test27: powers too. One without a name or a visible effect is another mod's switch, not something to
+            // show. 1.2.2 (roadmap 175): for every power, also one added at runtime (before, only record / race ones).
             const auto type = spell->GetSpellType();
             const bool power = type == RE::MagicSystem::SpellType::kPower || type == RE::MagicSystem::SpellType::kLesserPower;
             if (type != RE::MagicSystem::SpellType::kSpell && !power) { return; }
-            if (power && !removable) {
+            if (power) {
                 const char* shown = spell->GetName();
-                if (!shown || !*shown || std::none_of(spell->effects.begin(), spell->effects.end(), [](const RE::Effect* e) { return Visible(e); })) { return; }
+                if (!SpellRemoval::ShowPower(shown && *shown, std::any_of(spell->effects.begin(), spell->effects.end(), [](const RE::Effect* e) { return Visible(e); }))) { return; }
             }
             if (!seen.insert(spell->GetFormID()).second) { return; }
             const auto npc = npcByID.find(spell->GetFormID());
@@ -756,7 +766,9 @@ namespace NPCB::Spells
                 ',' + (spell->GetCastingType() == RE::MagicSystem::CastingType::kConcentration ? "1" : "0") + ',' + std::to_string(kind) +
                 ',' + Prisma::Protocol::Quote(std::string(SpellCatalog::HandCode(hand))) + ']';
         };
-        for (auto* spell : actor->GetActorRuntimeData().addedSpells) { add(spell, true); }
+        // 1.2.2 (roadmap 175): a runtime spell is removable only if Actor Builder taught it; another mod's stays listed
+        // as known, not removable.
+        for (auto* spell : actor->GetActorRuntimeData().addedSpells) { add(spell, Taught(actor, spell)); }
         if (auto* base = actor->GetActorBase(); base && base->actorEffects && base->actorEffects->spells) {
             for (std::uint32_t i = 0; i < base->actorEffects->numSpells && i < 512; ++i) { add(base->actorEffects->spells[i], false); }
         }
@@ -830,8 +842,8 @@ namespace NPCB::Spells
         if (!actor) { return "NPC unavailable. Nothing removed."; }
         auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(formID);
         const auto name = Name(actor);
-        if (!spell || !Added(actor, spell)) {
-            return "That spell comes from the NPC's record or another mod and cannot be removed here. Nothing removed.";
+        if (!spell || !Taught(actor, spell)) { // 1.2.2 (roadmap 175): only what Actor Builder taught
+            return "That spell comes from the NPC's record, its race or another mod and cannot be removed here. Nothing removed.";
         }
         if (VampireExtras::IsExtra(spell)) { return "That spell comes with the NPC's vampire race and goes with it. Nothing removed."; } // 0.7.95
         const char* spellName = spell->GetName();

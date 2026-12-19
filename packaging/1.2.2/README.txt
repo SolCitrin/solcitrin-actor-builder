@@ -1,4 +1,4 @@
-SolCitrin Actor Builder 1.2.1
+SolCitrin Actor Builder 1.2.2
 =============================
 
 Description
@@ -118,6 +118,8 @@ they are still there if you install Actor Builder again. Some leftover script da
 
 Changelog
 ---------
+1.2.2: fix: "Unlearn all" and Remove no longer take away spells and powers that another mod
+gave an Actor. Only what Actor Builder taught is removed.
 1.2.1: children's clothes: outfits from Hearthfire and Prince and the Pauper work on child Actors without adoption,
 a "Reset Clothes" button, and outfit mods no longer lose a child's clothes.
 1.2.0: NPC spells and powers, an Active effects page and a filter by hand. Fixes: faces that turned black after a

@@ -1205,7 +1205,7 @@
     slots.forEach(function (i) { knownSpells(snapshot.slots[i]).forEach(function (k) { if (k[2]) { removable.push({verb: 'removespell', slot: i, text: k[0]}); gone.push(k); } }); });
     var n = removable.length, word = taughtWord(gone);
     // 0.7.125 (A17): the normal two-step question.
-    groupConfirm('Remove ' + n + ' taught ' + word + '?', 'Removes every spell and power taught in game from ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.',
+    groupConfirm('Remove ' + n + ' taught ' + word + '?', 'Removes every spell and power Actor Builder taught to ' + slots.length + ' selected NPC' + (slots.length === 1 ? '' : 's') + '. Spells from an NPC’s own record or another mod stay.',
       noTomeNote(removable.map(function (x) { return x.text; })), function () {
       groupConfirm('ARE YOU SURE?', 'Last check: ' + n + ' ' + word + ' go from ' + slots.map(function (i) { return slotName(i); }).join(', ') + '.', 'There is no undo.',
         function () { runBatch('Remove all taught spells', removable); }, 'Yes, remove ' + n, '');
@@ -1280,7 +1280,7 @@
       var removable = 0;
       slots.forEach(function (i) { removable += unlearnable(snapshot.slots[i]).length; });
       add('Unlearn all…', !removable, function () { groupUnlearnAll(slots); },
-        'Remove every spell and power the selected Actors learned in game (' + removable + '; asks twice). Those from their race, their own record or another mod stay.', 'No spells learned in game to remove.', 'gspell-remove-all');
+        'Remove every spell and power the selected Actors were taught by Actor Builder (' + removable + '; asks twice). Those from their race, their own record or another mod stay.', 'No spells taught by Actor Builder to remove.', 'gspell-remove-all');
     } else if (tab === 'behaviour') {
       group('PERSONALITY');
       ['aggression', 'confidence', 'morality', 'assistance'].forEach(function (key, i) {
@@ -3239,7 +3239,7 @@
     spellListKey = ''; renderSpells();
     return true;
   }
-  // 0.7.90 "Unlearn all…" (user 2026-11-25): removes every spell the NPC learned in game, after a second question.
+  // 0.7.90 "Unlearn all…" (2026-11-25): removes every spell Actor Builder taught the NPC, after a second question.
   // Single removespell commands through the same queue as teaching (the DLL's existing Remove; no controller change).
   // 1.1.0-test17: the normal question at the mouse (it was a Yes / No strip above the table).
   function unlearnable(row) { return knownSpells(row).filter(function (k) { return k[2]; }); }
@@ -3399,7 +3399,7 @@
     var canUnlearn = unlearnable(row);
     byId('spells-unlearn').hidden = spellView !== 'known';
     byId('spells-unlearn').disabled = pending || !!runner || !row.canSpells || !canUnlearn.length;
-    setTip(byId('spells-unlearn'), canUnlearn.length ? 'Remove every spell and power ' + (row.name || 'this NPC') + ' learned in game' : 'No spells learned in game to remove');
+    setTip(byId('spells-unlearn'), canUnlearn.length ? 'Remove every spell and power ' + (row.name || 'this NPC') + ' was taught by Actor Builder' : 'No spells taught by Actor Builder to remove');
     if (spellView === 'effects') { renderEffects(row); return; }
     if (spellView === 'known') {
       // 0.7.131 (items 94, 95, user 0827: "separated into columns", and a click shows the spell's info top right like
@@ -3863,7 +3863,7 @@
       add('Marriageable', s.marriage ? 'Yes' : 'No', 'follower');
     }
     var known = knownSpells(row).length, taught = unlearnable(row).length;
-    add('Spells', known ? known + ' known' + (taught ? ' (' + taught + ' learned in game, removable)' : '') : 'None', 'spells');
+    add('Spells', known ? known + ' known' + (taught ? ' (' + taught + ' taught by Actor Builder, removable)' : '') : 'None', 'spells');
     if (info) {
       add('Survival', info.state, 'combat', 'survival');
       var risk = aggressionRisk(row);

@@ -211,7 +211,7 @@ namespace
     {
         SKSEPluginVersionData version{};
         version.dataVersion = SKSEPluginVersionData::kVersion;
-        version.pluginVersion = 0x01020010; // 1.2.1 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
+        version.pluginVersion = 0x01020020; // 1.2.2 (major<<24 | minor<<16 | patch<<4, as SKSE packs versions)
         for (std::size_t i = 0; i < sizeof(pluginName); ++i) {
             version.name[i] = pluginName[i];
         }

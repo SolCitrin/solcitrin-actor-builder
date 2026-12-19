@@ -177,6 +177,7 @@ The source keeps its first working name in places (NPC Builder, `NPCB`), for exa
 settings folder, so that saves and settings carry over.
 
 ## Changelog
+- **1.2.2:** fix: "Unlearn all" and Remove no longer take away spells and powers that another mod gave an Actor.
 - **1.2.1:** children's clothes: outfits from Hearthfire and Prince and the Pauper work on child Actors without adoption, a "Reset Clothes" button, and outfit mods no longer lose a child's clothes.
 - **1.2.0:** NPC spells and powers, an Active effects page and a filter by hand. Fixes: faces that turned black after a change of place, the hotkey when Prisma UI is missing, "Create bug report" pressed twice, interrupted group actions, and preset folders you renamed yourself.
 - **1.1.0:** child Actors (Nord, Imperial, Redguard, Breton), child voices, and a menu that works at the mouse. Deploy and Move to player work during combat. Fixes: the SkyrimNet backstage filters load, no more floating Actors after a load, deleting a preset right after renaming it, and the first action after closing the menu.

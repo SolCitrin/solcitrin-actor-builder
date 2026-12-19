@@ -2366,6 +2366,13 @@ document.getElementById('menu').onload = function () {
     tick17();click17(id('spell-remove-0001A4CC'));near17('Remove without a tome','spell-remove-0001A4CC');var sr=sent.length;
     check(id('confirm-title').textContent==='Remove Telekinesis from Anna0?' && id('confirm-warning').textContent==='Actor Builder cannot teach Telekinesis again.' && say()==='It is in none of the spell lists.' && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('tome')===-1 && id('spell-remove-0001A4CC').getAttribute('data-tip').indexOf('asks first')!==-1,'Remove asks when Actor Builder cannot teach the spell again; it claims nothing about a tome');
     tick17();frame.npcbEscape();check(closed17() && sent.length===sr && doc.activeElement===id('spell-remove-0001A4CC'),'Esc keeps the spell');
+    // 1.2.2 (roadmap 175): another mod's runtime spell and power arrive not removable (DLL rule SpellRemoval.h): no Remove button,
+    // not counted by Unlearn all, named in what stays.
+    var keep175=model.slots[0].spells;model.slots[0].spells={known:[['00012FCD','Flames',1,1],['0A000D62','Other mod spell',0,0],['0A000D63','Other mod power',0,0,'','',0,2]]};model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));
+    check(!id('spell-remove-0A000D62') && !id('spell-remove-0A000D63') && !!id('spell-remove-00012FCD'),'175: another mod\u2019s spell and power have no Remove button');
+    click17(id('spells-unlearn'));near17('Unlearn all (175)','spells-unlearn');
+    check(id('confirm-title').textContent.indexOf('Remove all 1 taught ')===0 && say().indexOf('2 ')!==-1 && say().indexOf('another mod stay')!==-1,'175: Unlearn all counts only the taught spell; the other mod\u2019s two stay');
+    tick17();frame.npcbEscape();model.slots[0].spells=keep175;model.commandCount=(model.commandCount||0)+1;frame.npcbReceive(JSON.stringify(model));
     click17(id('spell-remove-0001A4CC'));tick17();click17(id('apply'));check(lastSent()==='1|170c|removespell|0|0001A4CC' && closed17(),'confirmed: that spell goes');
     model.session='170d';frame.npcbReceive(JSON.stringify(model));actor17(0,'tab-spells');sr=sent.length;click17(id('spell-remove-00012FCD'));check(closed17() && lastSent()==='1|170d|removespell|0|00012FCD','a spell with a tome goes at once');
     // Settings: Prepare to uninstall
