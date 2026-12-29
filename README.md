@@ -144,6 +144,7 @@ Your presets stay in SKSE/Plugins/NPCB/Presets (with Mod Organizer 2: the overwr
 Your Windows user name is replaced by `<user>`, your PC's name by `<pc>`, and the player character names the report recognises by `<character>`. Your Actors' names stay in.
 
 ## Changelog
+- **1.3.1:** the download no longer contains the script source files. Nothing changed in the game: every game file is the same as in 1.3.0, so the menu and bug reports still say 1.3.0. Coming from 1.3.0, you don't need to update.
 - **1.3.0:** heads from your RaceMenu presets or your own character, saved and loaded with Save NPC and Load NPC. Child Actors can be saved as presets, and "Child can fight" moved to the Combat tab. Fixes: no more free green children's outfits, and bug reports take out more private names. New licence.
 - **1.2.2:** fix: "Unlearn all" and Remove no longer take away spells and powers that another mod gave an Actor.
 - **1.2.1:** children's clothes: outfits from Hearthfire and Prince and the Pauper work on child Actors without adoption, a "Reset Clothes" button, and outfit mods no longer lose a child's clothes.
